@@ -1,0 +1,110 @@
+import asyncio
+import os
+import pwd
+import re
+import sys
+
+import decky
+
+# Backend modules live in py_modules/, which Decky adds to the import path.
+sys.path.insert(0, os.path.join(decky.DECKY_PLUGIN_DIR, "py_modules"))
+
+from screenshotpro.hdr_view import HdrView  # noqa: E402
+from screenshotpro.settings import Store  # noqa: E402
+from screenshotpro.shots import Shots  # noqa: E402
+from screenshotpro.take import take  # noqa: E402
+
+
+def pictures_dir(home: str) -> str:
+    """The user's pictures folder, as their desktop names it."""
+    try:
+        with open(os.path.join(home, ".config", "user-dirs.dirs"), encoding="utf-8") as handle:
+            found = re.search(r'^XDG_PICTURES_DIR="([^"]+)"', handle.read(), re.M)
+        if found:
+            return found.group(1).replace("$HOME", home)
+    except OSError:
+        pass
+    return os.path.join(home, "Pictures")
+
+
+async def in_thread(function, *args):
+    return await asyncio.get_running_loop().run_in_executor(None, function, *args)
+
+
+class Plugin:
+    async def _main(self):
+        uid = pwd.getpwnam(decky.DECKY_USER).pw_uid
+        self.runtime_dir = "/run/user/%d" % uid
+        self.work_dir = os.path.join(decky.DECKY_PLUGIN_RUNTIME_DIR, "work")
+        self.settings = Store(
+            os.path.join(decky.DECKY_PLUGIN_SETTINGS_DIR, "settings.json"),
+            os.path.join(pictures_dir(decky.DECKY_USER_HOME), "ScreenshotPro"),
+        )
+        self.shots = Shots(decky.DECKY_PLUGIN_RUNTIME_DIR)
+        self.hdr_view = HdrView(self.work_dir, self.runtime_dir)
+        try:
+            await in_thread(self.hdr_view.hide)  # HDR output left forced by a backend that ended badly
+        except Exception:
+            decky.logger.exception("Restoring the screen mode failed")
+        decky.logger.info("ScreenshotPro backend loaded (user=%s)", decky.DECKY_USER)
+
+    async def _unload(self):
+        self.hdr_view.hide()
+        decky.logger.info("ScreenshotPro backend unloading")
+
+    async def get_settings(self):
+        return self.settings.load()
+
+    async def save_settings(self, settings: dict):
+        return self.settings.save(settings)
+
+    async def reset_settings(self):
+        return self.settings.reset()
+
+    async def capture(self, game: str):
+        """Called for each Steam screenshot. Says whether to notify, and what went wrong."""
+        settings = self.settings.load()
+        if not settings["enabled"]:
+            return None
+        result = {"notify": settings["options"]["notify"], "files": [], "error": ""}
+        try:
+            result["files"] = await in_thread(take, settings, game, self.shots, self.work_dir, self.runtime_dir)
+            decky.logger.info("Saved %s", ", ".join(result["files"]))
+        except Exception as error:  # the panel is told whatever went wrong
+            decky.logger.exception("Saving a screenshot failed")
+            result["error"] = str(error)
+        return result
+
+    async def list_shots(self):
+        return await in_thread(self.shots.list)
+
+    async def get_image(self, identifier: str):
+        return await in_thread(self.shots.image, identifier)
+
+    async def show_hdr(self, identifier: str, top: float = 0.0, bottom: float = 0.0, right: float = 0.0):
+        """Shows the screenshot in HDR over the whole screen. Returns what went wrong, or nothing."""
+        source = self.shots.hdr_source(identifier)
+        try:
+            if not source:
+                raise RuntimeError("no HDR picture")
+            await in_thread(self.hdr_view.show, source, (top, bottom, right))
+            return ""
+        except Exception as error:
+            decky.logger.exception("Showing a screenshot in HDR failed")
+            return str(error)
+
+    async def prepare_hdr(self, identifier: str):
+        """Converts an HDR screenshot ahead of time, so that full screen opens at once."""
+        source = self.shots.hdr_source(identifier)
+        try:
+            if source:
+                await in_thread(self.hdr_view.prepare, source)
+        except Exception:  # showing it will try again and say what is wrong
+            decky.logger.exception("Preparing a screenshot for HDR failed")
+
+    async def hide_hdr(self, keep_output: bool):
+        await in_thread(self.hdr_view.hide, keep_output)
+
+    async def delete_shot(self, identifier: str):
+        await in_thread(self.shots.delete, identifier)
+        return await in_thread(self.shots.list)

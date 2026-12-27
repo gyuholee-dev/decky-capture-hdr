@@ -1,0 +1,10 @@
+{
+  "name": "ScreenshotPro",
+  "author": "GyuhoLee",
+  "flags": [],
+  "api_version": 1,
+  "publish": {
+    "tags": ["screenshot", "hdr"],
+    "description": "ScreenshotPro is a Decky plugin that extends Steam game screenshots."
+  }
+}

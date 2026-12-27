@@ -1,0 +1,104 @@
+// What the frontend asks of the backend. The mockup answers these in preview/backend.ts.
+import { callable } from "@decky/api";
+
+export type SdrFormat = "jpg" | "png";
+
+export interface Preset {
+  sdrFormat: SdrFormat; // HDR screens are always saved as AVIF
+  quality: number; // 1-100, for JPG and AVIF
+  saveAvif: boolean;
+  compression: number; // PNG compression level, 0 to 9
+  size: number; // percent of the original width and height
+}
+
+// The plugin's three presets, in this order. JPG standard quality and PNG high quality have a fixed format;
+// Custom can also change the format and save AVIF. Size and the format's own value are open in every preset.
+export const PRESET_JPG = 0;
+export const PRESET_PNG = 1;
+export const PRESET_CUSTOM = 2;
+
+// The presets as they are before any change: what a reset restores, and where the sliders mark the default.
+export const PRESET_DEFAULTS: Preset[] = [
+  { sdrFormat: "jpg", quality: 85, saveAvif: false, compression: 6, size: 100 },
+  { sdrFormat: "png", quality: 100, saveAvif: false, compression: 6, size: 100 },
+  { sdrFormat: "png", quality: 100, saveAvif: true, compression: 6, size: 100 },
+];
+
+// The values of the settings page: they apply to every preset.
+export interface Options {
+  captureArea: "game" | "screen"; // the game's picture only, or the whole screen with overlays
+  fileName: "time" | "game";
+  gameFolders: boolean;
+  notify: boolean;
+  metadata: boolean;
+  resize: "lanczos" | "bilinear";
+  jpgSubsampling: "444" | "422" | "420";
+  jpgProgressive: boolean;
+  jpgOptimize: boolean;
+  pngFilter: "adaptive" | "none" | "sub" | "up" | "paeth";
+  pngDepth: 8 | 16;
+  pngColors: 0 | 256 | 128 | 64; // 0: no limit
+  pngInterlace: boolean;
+  avifSpeed: number; // 0 (slowest) to 10
+  avifSubsampling: "444" | "420";
+  avifDepth: 8 | 10 | 12;
+  avifLossless: boolean;
+}
+
+export const OPTION_DEFAULTS: Options = {
+  captureArea: "game",
+  fileName: "time",
+  gameFolders: false,
+  notify: true,
+  metadata: true,
+  resize: "lanczos",
+  jpgSubsampling: "420",
+  jpgProgressive: false,
+  jpgOptimize: true,
+  pngFilter: "adaptive",
+  pngDepth: 8,
+  pngColors: 0,
+  pngInterlace: false,
+  avifSpeed: 6,
+  avifSubsampling: "444",
+  avifDepth: 10,
+  avifLossless: false,
+};
+
+export interface Settings {
+  enabled: boolean;
+  preset: number; // index into presets: the one used for the next screenshot
+  presets: Preset[];
+  folder: string;
+  options: Options;
+}
+
+export interface Shot {
+  id: string;
+  game: string;
+  takenAt: number; // milliseconds since the epoch
+  width: number;
+  height: number;
+  bytes: number;
+  format: "jpg" | "png" | "avif";
+  hdr: boolean;
+  url: string; // the thumbnail
+}
+
+export interface Captured {
+  notify: boolean;
+  files: string[];
+  error: string;
+}
+
+export const getSettings = callable<[], Settings>("get_settings");
+export const saveSettings = callable<[Settings], Settings>("save_settings");
+export const resetSettings = callable<[], Settings>("reset_settings");
+export const listShots = callable<[], Shot[]>("list_shots");
+export const capture = callable<[string], Captured | null>("capture");
+export const getImage = callable<[string], string>("get_image");
+export const showHdr = callable<[string, number, number, number], string>("show_hdr"); // holes: top, bottom, right // returns what went wrong, or nothing
+export const prepareHdr = callable<[string], void>("prepare_hdr"); // converts ahead, for a quick showHdr
+// keepOutput: full screen goes on with an SDR picture, so the screen stays in its HDR mode
+export const hideHdr = callable<[boolean], void>("hide_hdr");
+export const deleteShot = callable<[string], Shot[]>("delete_shot");

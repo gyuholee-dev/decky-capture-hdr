@@ -1,0 +1,88 @@
+"""The settings: defaults, loading and saving. The same shape as `Settings` in src/api.ts."""
+from __future__ import annotations
+
+import copy
+import json
+import os
+
+PRESET_DEFAULTS = [
+    {"sdrFormat": "jpg", "quality": 85, "saveAvif": False, "compression": 6, "size": 100},  # JPG standard quality
+    {"sdrFormat": "png", "quality": 100, "saveAvif": False, "compression": 6, "size": 100},  # PNG high quality
+    {"sdrFormat": "png", "quality": 100, "saveAvif": True, "compression": 6, "size": 100},  # custom
+]
+CUSTOM = 2
+
+OPTION_DEFAULTS = {
+    "captureArea": "game",
+    "fileName": "time",
+    "gameFolders": False,
+    "notify": True,
+    "metadata": True,
+    "resize": "lanczos",
+    "jpgSubsampling": "420",
+    "jpgProgressive": False,
+    "jpgOptimize": True,
+    "pngFilter": "adaptive",
+    "pngDepth": 8,
+    "pngColors": 0,
+    "pngInterlace": False,
+    "avifSpeed": 6,
+    "avifSubsampling": "444",
+    "avifDepth": 10,
+    "avifLossless": False,
+}
+
+
+def _merged(defaults: dict, stored) -> dict:
+    """The defaults with the stored values that have the same type; anything else stored is dropped."""
+    result = dict(defaults)
+    if isinstance(stored, dict):
+        for key, value in stored.items():
+            if key in defaults and type(value) is type(defaults[key]):
+                result[key] = value
+    return result
+
+
+def normalize(stored, folder: str) -> dict:
+    stored = stored if isinstance(stored, dict) else {}
+    presets = stored.get("presets") if isinstance(stored.get("presets"), list) else []
+    result = _merged({"enabled": True, "preset": 0, "folder": folder}, stored)
+    if not 0 <= result["preset"] < len(PRESET_DEFAULTS):
+        result["preset"] = 0
+    result["folder"] = result["folder"] or folder
+    result["presets"] = [_merged(default, presets[i] if i < len(presets) else None) for i, default in enumerate(PRESET_DEFAULTS)]
+    # What a preset's name promises stays fixed.
+    for index in (0, 1):
+        result["presets"][index]["sdrFormat"] = PRESET_DEFAULTS[index]["sdrFormat"]
+        result["presets"][index]["saveAvif"] = False
+    result["options"] = _merged(OPTION_DEFAULTS, stored.get("options"))
+    return result
+
+
+class Store:
+    def __init__(self, path: str, default_folder: str):
+        self.path = path
+        self.default_folder = default_folder
+
+    def load(self) -> dict:
+        try:
+            with open(self.path, encoding="utf-8") as handle:
+                stored = json.load(handle)
+        except (OSError, ValueError):
+            stored = None
+        return normalize(stored, self.default_folder)
+
+    def save(self, settings) -> dict:
+        result = normalize(settings, self.default_folder)
+        write_json(self.path, result)
+        return result
+
+    def reset(self) -> dict:
+        return self.save(copy.deepcopy({}))
+
+
+def write_json(path: str, value) -> None:
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path + ".new", "w", encoding="utf-8") as handle:
+        json.dump(value, handle, ensure_ascii=False, indent=2)
+    os.replace(path + ".new", path)

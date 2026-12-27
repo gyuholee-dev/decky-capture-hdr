@@ -1,0 +1,2 @@
+# decky-screenshot-pro
+
