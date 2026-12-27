@@ -1,6 +1,6 @@
 {
   "name": "decky-screenshot-pro",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "ScreenshotPro is a Decky plugin that extends Steam game screenshots.",
   "type": "module",
   "scripts": {
