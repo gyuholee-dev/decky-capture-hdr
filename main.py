@@ -89,7 +89,7 @@ class Plugin:
         return settings
 
     async def capture(self, game: str):
-        """Called for each Steam screenshot. Says whether to notify, and what went wrong."""
+        """Called for each Steam screenshot, as Steam starts it. Says whether to notify, and what went wrong."""
         settings = self.settings.load()
         if not settings["enabled"]:
             return None

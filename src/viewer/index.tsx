@@ -63,8 +63,13 @@ export function Viewer() {
 
   return (
     <Focusable onGamepadDirection={onPastEnd} style={{ height: "100%" }}>
-      {/* 40px: Steam's bar at the top of a page. */}
-      <Focusable ref={page} onCancel={() => Navigation.NavigateBack()} style={{ height: "100%", overflowY: "auto", paddingTop: 40, background: "#0e141b" }}>
+      {/* 40px: Steam's bar at the top of a page, and as much for its button hints at the bottom, where the cursor is not to
+          end up. The padding is inside the height: a taller page would make Steam's whole screen, hints and all, scroll. */}
+      <Focusable
+        ref={page}
+        onCancel={() => Navigation.NavigateBack()}
+        style={{ height: "100%", boxSizing: "border-box", overflowY: "auto", paddingTop: 40, scrollPaddingBottom: 40, background: "#0e141b" }}
+      >
         {/* The list takes no cursor while a picture is over it. */}
         <Focusable {...({ childFocusDisabled: open !== null } as {})}>
           <Focusable onFocus={() => toEnd(false)} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "8px 24px" }}>

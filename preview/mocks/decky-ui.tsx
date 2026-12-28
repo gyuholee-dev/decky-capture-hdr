@@ -388,6 +388,9 @@ export const Navigation = {
   CloseSideMenus: () => undefined,
 };
 
+// No game runs in the browser.
+export const Router = { MainRunningApp: undefined as { appid: string } | undefined };
+
 export const DialogBody = ({ children }: { children?: ReactNode }) => <div className="preview-dialog-body">{children}</div>;
 
 // --- scroll window pieces ------------------------------------------------------------------------
