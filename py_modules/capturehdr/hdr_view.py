@@ -8,7 +8,9 @@ and stays in it, and the window is made then too and waits, empty, until it is g
 is in HDR mode only while the viewer is open, and the window is made when a picture is shown.
 
 Steam raises its HDR brightness slider and the HDR gain only while gamescope says the app wants HDR, which it judges
-by the picture underneath, never by an overlay window. So that signal is raised too, and put back afterwards.
+by the picture underneath, never by an overlay window. So that signal is raised too, and put back afterwards. The
+signal is gamescope's: it writes it only when its own judgement changes, for example when a stream comes back to the
+front, so what it wrote after us is left alone.
 
 A program that colors the whole screen (a gamescope color table) would color the picture again. CAPTUREHDR_HDR_VIEW
 on the root window of :0 is 1 while the window is up, so such a program can step aside; it is removed afterwards.
@@ -25,7 +27,7 @@ import tempfile
 import shutil
 import threading
 import time
-from typing import Optional
+from typing import List, Optional
 
 import decky
 
@@ -37,6 +39,7 @@ KEPT = 4  # converted pictures kept for the next show (9 MB each on a 1920x1200 
 LIMIT = 600  # seconds: a window nobody closed must not cover the screen for ever
 FORCE = "GAMESCOPE_DEBUG_FORCE_HDR10_PQ_OUTPUT"  # gamescope's switch for HDR output without an HDR game
 WANTS = "GAMESCOPE_COLOR_APP_WANTS_HDR_FEEDBACK"  # what Steam reads to decide that HDR is in use
+OURS = ["1", "1"]  # WANTS as written here; gamescope writes one number, so its writes can be told apart
 SHOWING = "CAPTUREHDR_HDR_VIEW"  # for other programs: the HDR window is up
 BRIGHTNESS = "GAMESCOPE_SDR_ON_HDR_CONTENT_BRIGHTNESS"  # nits, as the bits of a float
 CAN_HDR = "GAMESCOPE_DISPLAY_SUPPORTS_HDR"  # gamescope's word that it runs and its screen can show HDR
@@ -216,6 +219,11 @@ class HdrView:
     def _is_set(self, name: str) -> bool:
         return self._xprop(name).strip().endswith("= 1")
 
+    def _values(self, name: str) -> List[str]:
+        """The numbers of a property; none when it is not there."""
+        _, found, values = self._xprop(name).partition("=")
+        return [value.strip() for value in values.split(",")] if found else []
+
     def _set(self, name: str, value: str = "1") -> None:
         self._xprop("-f", name, "32c", "-set", name, value)
 
@@ -234,9 +242,10 @@ class HdrView:
     def _force(self) -> None:
         """HDR mode, and Steam told that HDR is wanted. Call with self.state_lock held."""
         self._force_output()
-        if not os.path.exists(self.wanted_marker):
-            self._mark(self.wanted_marker, "1" if self._is_set(WANTS) else "0")
-        self._set(WANTS)
+        found = self._values(WANTS)
+        if found != OURS:  # gamescope's word, the one to put back
+            self._mark(self.wanted_marker, "1" if found == ["1"] else "0")
+        self._set(WANTS, ",".join(OURS))
 
     def _release(self) -> None:
         """Puts back what Steam reads, and gives the screen back unless it is to wait in HDR mode. Call with
@@ -244,7 +253,8 @@ class HdrView:
         if os.path.exists(self.wanted_marker):
             with open(self.wanted_marker, encoding="ascii") as handle:
                 before = handle.read().strip()
-            self._set(WANTS, before or "0")
+            if self._values(WANTS) == OURS:  # else gamescope has said something newer
+                self._set(WANTS, before or "0")
             os.remove(self.wanted_marker)
         if os.path.exists(self.forced_marker) and not self.standby:
             self._xprop("-remove", FORCE)
