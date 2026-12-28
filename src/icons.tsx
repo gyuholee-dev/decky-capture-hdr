@@ -1,9 +1,10 @@
-// Icons are Material Icons (Apache-2.0), imported as raw SVG text.
+// Icons are Material Icons (Apache-2.0), imported as raw SVG text. The plugin's own icon is the Material Symbols
+// "camera" (Rounded, not filled; Apache-2.0), kept as a file.
 import arrowDownSvg from "@material-design-icons/svg/filled/arrow_drop_down.svg";
 import arrowUpSvg from "@material-design-icons/svg/filled/arrow_drop_up.svg";
 import infoSvg from "@material-design-icons/svg/filled/info.svg";
-import cameraSvg from "@material-design-icons/svg/filled/photo_camera.svg";
 import settingsSvg from "@material-design-icons/svg/filled/settings.svg";
+import cameraSvg from "./assets/camera.svg";
 
 // An icon follows the surrounding text size and color instead of the fixed 24px black default.
 function MaterialIcon({ svg }: { svg: string }) {
