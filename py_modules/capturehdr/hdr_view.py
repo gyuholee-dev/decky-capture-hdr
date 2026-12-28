@@ -15,14 +15,19 @@ on the root window of :0 is 1 while the window is up, so such a program can step
 """
 from __future__ import annotations
 
+import glob
 import hashlib
+import math
 import os
+import struct
 import subprocess
 import tempfile
 import shutil
 import threading
 import time
 from typing import Optional
+
+import decky
 
 from . import convert, hdr, xscreen
 
@@ -33,7 +38,32 @@ LIMIT = 600  # seconds: a window nobody closed must not cover the screen for eve
 FORCE = "GAMESCOPE_DEBUG_FORCE_HDR10_PQ_OUTPUT"  # gamescope's switch for HDR output without an HDR game
 WANTS = "GAMESCOPE_COLOR_APP_WANTS_HDR_FEEDBACK"  # what Steam reads to decide that HDR is in use
 SHOWING = "CAPTUREHDR_HDR_VIEW"  # for other programs: the HDR window is up
+BRIGHTNESS = "GAMESCOPE_SDR_ON_HDR_CONTENT_BRIGHTNESS"  # nits, as the bits of a float
 CAN_HDR = "GAMESCOPE_DISPLAY_SUPPORTS_HDR"  # gamescope's word that it runs and its screen can show HDR
+
+
+def brightness_of(slider: float) -> float:
+    """The nits Steam's pages have at a slider position, 0 to 1. Fitted to what was measured every tenth."""
+    half = -1.75  # log2 of the ratio in the middle, where the two curves meet; at the bottom the ratio is 0.01
+    if slider <= 0.5:
+        power = half + 2 * (half - math.log2(0.01)) * (slider - 0.5)
+    else:
+        power = min(0.0, half + 3.75 * (slider - 0.5))
+    return 5.0 + 495.0 * 2 ** power
+
+
+def bridge_running() -> bool:
+    """Whether brightness-bridge runs: it carries the brightness slider over to Steam's pages in HDR mode
+    (gamescope#1987), and the brightness_of() curve was measured with it."""
+    for path in glob.glob("/proc/[0-9]*/cmdline"):
+        try:
+            with open(path, "rb") as handle:
+                arguments = handle.read().split(b"\0")
+        except OSError:  # ended meanwhile
+            continue
+        if any(os.path.basename(argument) == b"brightness-bridge" for argument in arguments[:2]):
+            return True
+    return False
 
 
 class HdrView:
@@ -64,6 +94,20 @@ class HdrView:
             return self._is_set(CAN_HDR)
         except RuntimeError:  # no display to ask
             return False
+
+    def restore_brightness(self, slider: float) -> None:
+        """Steam started in HDR mode draws its pages at a brightness that is not the slider's until the slider moves.
+        With brightness-bridge running, the slider's is written when the two differ."""
+        if not 0.0 <= slider <= 1.0 or not bridge_running():
+            return
+        wanted = brightness_of(slider)
+        found = self._xprop(BRIGHTNESS).split()[-1]
+        old = struct.unpack("<f", struct.pack("<I", int(found)))[0] if found.isdigit() else None
+        if old is not None and abs(old - wanted) < 0.5:
+            return
+        bits = struct.unpack("<I", struct.pack("<f", wanted))[0]
+        self._xprop("-f", BRIGHTNESS, "32c", "-set", BRIGHTNESS, str(bits))
+        decky.logger.info("Brightness: %s -> %.2f nits (slider %.2f)", old, wanted, slider)
 
     def follow_standby(self) -> None:
         """Brings the screen and the window in line with self.standby, which the caller has just set."""

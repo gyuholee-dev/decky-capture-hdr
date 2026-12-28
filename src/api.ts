@@ -104,7 +104,7 @@ export const getImage = callable<[string], string>("get_image");
 // The numbers are the shares of the screen to leave see-through: top, bottom, right. Returns what went wrong, if anything.
 export const showHdr = callable<[string, number, number, number], string>("show_hdr");
 export const prepareHdr = callable<[string], void>("prepare_hdr"); // converts ahead, for a quick showHdr
-export const screenReady = callable<[], void>("screen_ready");
+export const screenReady = callable<[slider: number], void>("screen_ready");
 export const hideHdr = callable<[], void>("hide_hdr");
 export const viewHdr = callable<[boolean], void>("view_hdr"); // the screen is in HDR mode while the viewer is open
 export const deleteShot = callable<[string], Shot[]>("delete_shot");

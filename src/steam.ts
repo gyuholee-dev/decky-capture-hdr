@@ -44,3 +44,17 @@ export function useHiddenSteamHeader(hidden: boolean) {
     };
   }, [hidden]);
 }
+
+/** The brightness slider's value, 0 to 1. Negative where Steam does not tell it. */
+export function sliderBrightness(): Promise<number> {
+  return new Promise((resolve) => {
+    // Registering tells the current value at once.
+    const registration = (window as any).SteamClient?.System?.Display?.RegisterForBrightnessChanges?.(
+      ({ flBrightness }: { flBrightness: number }) => {
+        setTimeout(() => registration.unregister());
+        resolve(flBrightness);
+      },
+    );
+    if (!registration) resolve(-1);
+  });
+}

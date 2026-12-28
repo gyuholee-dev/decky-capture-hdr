@@ -8,6 +8,7 @@ import { PluginIcon } from "./icons";
 import { InfoPage, infoRoute } from "./info-page";
 import { Panel } from "./panel";
 import { SettingsView } from "./settings-view";
+import { sliderBrightness } from "./steam";
 import { useView } from "./view";
 import { Viewer, viewerRoute } from "./viewer";
 import { watchScreenshots } from "./watch";
@@ -21,7 +22,7 @@ export default definePlugin(() => {
   routerHook.addRoute(viewerRoute, () => <Viewer />, { exact: true });
   routerHook.addRoute(infoRoute, () => <InfoPage />, { exact: true });
   const stopWatching = watchScreenshots();
-  screenReady();
+  sliderBrightness().then(screenReady);
   return {
     name: "CaptureHDR",
     titleView: <TitleView />,
