@@ -5,7 +5,8 @@ swapchain (through gamescope's WSI layer), marked as an external overlay so game
 window takes no input; whoever starts it keeps handling the buttons.
 
 Run as a program with the system's python3. It first answers "ready WIDTH HEIGHT" with the screen's size, then reads "TOP BOTTOM RIGHT PATH" lines: the shares of the screen to leave see-through and the path of a raw picture (WIDTH x HEIGHT pixels, ffmpeg's x2bgr10le with PQ BT.2020 values) from each
-such line, shows it and answers "shown". It ends when standard input closes.
+such line, shows it and answers "shown". The line "blank" empties the window, which then waits out of sight (it is
+fully transparent until the first picture too). It ends when standard input closes.
 """
 from __future__ import annotations
 
@@ -88,16 +89,27 @@ def open_window():
     hints = (c_long * 9)(1, 0, 0, 0, 0, 0, 0, 0, 0)
     hints_atom = x.XInternAtom(display, b"WM_HINTS", 0)
     x.XChangeProperty(display, window, hints_atom, hints_atom, 32, 0, byref(hints), 9)
+    set_opacity(x, display, window, False)
     x.XMapWindow(display, window)
     x.XSync(display, 0)
-    return display, window, width, height
+    return x, display, window, width, height
+
+
+def set_opacity(x, display, window, visible: bool) -> None:
+    """A window gamescope sees as fully transparent is not painted, and leaves the external overlay's place to
+    others (Steam's performance overlay)."""
+    value = c_long(0xFFFFFFFF if visible else 0)
+    atom = x.XInternAtom(display, b"_NET_WM_WINDOW_OPACITY", 0)
+    x.XChangeProperty(display, window, atom, 6, 32, 0, byref(value), 1)
+    x.XSync(display, 0)
 
 
 class Screen:
     def __init__(self):
         self.vk = vk = ctypes.CDLL("libvulkan.so.1")
-        display, window, width, height = open_window()
+        x, display, window, width, height = open_window()
         self.width, self.height = width, height
+        self.x, self.display, self.window = x, display, window
 
         extensions = (c_char_p * 3)(b"VK_KHR_surface", b"VK_KHR_xlib_surface", b"VK_EXT_swapchain_colorspace")
         application = ApplicationInfo(name=b"CaptureHDR", apiVersion=1 << 22 | 1 << 12)
@@ -176,6 +188,9 @@ class Screen:
         )
         self.vk.vkCmdPipelineBarrier(self.command, u32(source), u32(destination), u32(0), u32(0), None, u32(0), None, u32(1), byref(change))
 
+    def visible(self, value: bool) -> None:
+        set_opacity(self.x, self.display, self.window, value)
+
     def show(self, raw: bytes) -> None:
         if len(raw) != self.size:
             raise RuntimeError("the picture has the wrong size")
@@ -226,10 +241,16 @@ def main() -> None:
     screen = Screen()
     print("ready %d %d" % (screen.width, screen.height), flush=True)
     for line in sys.stdin:
-        top, bottom, right, path = line.rstrip("\n").split(" ", 3)
-        with open(path, "rb") as handle:
-            data = handle.read()
-        screen.show(see_through(data, screen.width, screen.height, float(top), float(bottom), float(right)))
+        if line.rstrip("\n") == "blank":
+            screen.visible(True)  # the empty frame has to reach the screen before the window is put away
+            screen.show(bytes(screen.size))
+            screen.visible(False)
+        else:
+            top, bottom, right, path = line.rstrip("\n").split(" ", 3)
+            with open(path, "rb") as handle:
+                data = handle.read()
+            screen.visible(True)
+            screen.show(see_through(data, screen.width, screen.height, float(top), float(bottom), float(right)))
         print("shown", flush=True)
 
 

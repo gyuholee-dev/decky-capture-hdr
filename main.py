@@ -44,22 +44,35 @@ class Plugin:
         self.hdr_view = HdrView(self.work_dir, self.runtime_dir)
         try:
             await in_thread(self.hdr_view.hide)  # HDR output left forced by a backend that ended badly
+            await self._apply_hdr_mode(self.settings.load())
         except Exception:
-            decky.logger.exception("Restoring the screen mode failed")
+            decky.logger.exception("Preparing the screen for HDR failed")
         decky.logger.info("CaptureHDR backend loaded (user=%s)", decky.DECKY_USER)
 
     async def _unload(self):
-        self.hdr_view.hide()
+        self.hdr_view.close()
         decky.logger.info("CaptureHDR backend unloading")
+
+    async def _apply_hdr_mode(self, settings: dict) -> None:
+        self.hdr_view.standby = settings["options"]["alwaysHdr"]  # set here, in the order of the calls
+        try:
+            await in_thread(self.hdr_view.follow_standby)
+        except Exception:
+            decky.logger.exception("Changing the screen mode failed")
 
     async def get_settings(self):
         return self.settings.load()
 
     async def save_settings(self, settings: dict):
-        return self.settings.save(settings)
+        saved = self.settings.save(settings)
+        if saved["options"]["alwaysHdr"] != self.hdr_view.standby:
+            await self._apply_hdr_mode(saved)
+        return saved
 
     async def reset_settings(self):
-        return self.settings.reset()
+        settings = self.settings.reset()
+        await self._apply_hdr_mode(settings)
+        return settings
 
     async def capture(self, game: str):
         """Called for each Steam screenshot. Says whether to notify, and what went wrong."""
@@ -77,6 +90,14 @@ class Plugin:
 
     async def list_shots(self):
         return await in_thread(self.shots.list)
+
+    async def view_hdr(self, open: bool):
+        """The viewer was opened or left: the screen is in HDR mode while it is open."""
+        self.hdr_view.viewing = open  # set here, in the order of the calls; the threads may run in any order
+        try:
+            await in_thread(self.hdr_view.follow_viewer)
+        except Exception:
+            decky.logger.exception("Changing the screen mode for the viewer failed")
 
     async def get_image(self, identifier: str):
         return await in_thread(self.shots.image, identifier)
@@ -102,8 +123,8 @@ class Plugin:
         except Exception:  # showing it will try again and say what is wrong
             decky.logger.exception("Preparing a screenshot for HDR failed")
 
-    async def hide_hdr(self, keep_output: bool):
-        await in_thread(self.hdr_view.hide, keep_output)
+    async def hide_hdr(self):
+        await in_thread(self.hdr_view.hide)
 
     async def delete_shot(self, identifier: str):
         await in_thread(self.shots.delete, identifier)

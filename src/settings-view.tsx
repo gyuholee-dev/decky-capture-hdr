@@ -10,11 +10,11 @@ import { strings } from "./strings";
 import { showView } from "./view";
 
 // A category: the same open-and-close area as the panel's preset settings.
-function Section({ id, title, first, children }: { id: string; title: string; first?: boolean; children: ReactNode }) {
+function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
   const [open, toggle] = usePersistentOpen(`capture-hdr.open.${id}`, true);
   return (
     <>
-      <GroupHeader title={title} open={open} disabled={false} first={first} onToggle={toggle} />
+      <GroupHeader title={title} open={open} disabled={false} onToggle={toggle} />
       {open && children}
     </>
   );
@@ -44,7 +44,7 @@ export function SettingsView() {
       onChange={(option) => change({ [key]: option.data } as Partial<Options>)}
     />
   );
-  const toggle = (key: "gameFolders" | "notify" | "metadata" | "jpgProgressive" | "jpgOptimize" | "pngInterlace" | "avifLossless", label: string, description: string) => (
+  const toggle = (key: "gameFolders" | "notify" | "metadata" | "jpgProgressive" | "jpgOptimize" | "pngInterlace" | "avifLossless" | "alwaysHdr", label: string, description: string) => (
     <ToggleField label={label} description={<KeepAll>{description}</KeepAll>} checked={options[key]} onChange={(value) => change({ [key]: value })} />
   );
 
@@ -53,7 +53,8 @@ export function SettingsView() {
       {/* Right before the section, as in the panel: its style reaches the section's last row from here. */}
       <ScrollPadding />
       <PanelSection>
-      <Section id="save" title={strings.sectionSave} first>
+      <PanelSectionRow>{toggle("alwaysHdr", strings.alwaysHdr, strings.alwaysHdrDescription)}</PanelSectionRow>
+      <Section id="save" title={strings.sectionSave}>
         <PanelSectionRow>{choice("captureArea", strings.captureArea, strings.captureAreaDescription, [["game", strings.captureGame], ["screen", strings.captureScreen]])}</PanelSectionRow>
         <PanelSectionRow>{choice("toneMapper", strings.toneMapper, strings.toneMapperDescription, [["bt.2446a", "BT.2446a"], ["bt.2390", "BT.2390"], ["spline", "Spline"], ["mobius", "Mobius"], ["hable", "Hable"]])}</PanelSectionRow>
         <PanelSectionRow>{choice("fileName", strings.fileName, strings.fileNameDescription, [["time", strings.fileNameTime], ["game", strings.fileNameGame]])}</PanelSectionRow>

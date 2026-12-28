@@ -2,7 +2,7 @@ import { DialogButton, Dropdown, Focusable, GamepadButton, GamepadEvent, Menu, M
 import { ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { toaster } from "@decky/api";
 
-import { deleteShot, getImage, listShots, Shot } from "./api";
+import { deleteShot, getImage, listShots, Shot, viewHdr } from "./api";
 import { useCursor } from "./cursor";
 import { takeAll, wrapInRow } from "./edges";
 import { useHdr, useSideMenu } from "./full-screen";
@@ -94,7 +94,7 @@ function DeleteDialog({ closeModal, onDelete, children }: { closeModal?(): void;
 }
 
 // One screenshot over the whole screen with Steam's button hints laid over it, which Y takes away and brings back.
-// X turns HDR view on and off, A opens a submenu of actions, the shoulder buttons change the picture. While one of
+// An HDR picture is shown in HDR. A opens a submenu of actions, the shoulder buttons change the picture. While one of
 // Steam's menus is open, its top bar and button hints show with it.
 function Original({ shots, index, onIndex, onClose, onDelete }: { shots: Shot[]; index: number; onIndex(index: number): void; onClose(): void; onDelete(shot: Shot, watch: () => ReactNode): void }) {
   const shot = shots[index];
@@ -116,7 +116,7 @@ function Original({ shots, index, onIndex, onClose, onDelete }: { shots: Shot[];
   const menu = useSideMenu();
   useHiddenSteamHeader(menu === 0);
   const bars = { top: menu ? headerHeight / height : 0, bottom: hints || menu ? footerHeight / height : 0 };
-  const hdr = useHdr(shot, menu, dialogs > 0, bars, (error) => toaster.toast({ title: strings.hdrFailed, body: error }));
+  useHdr(shot, menu, dialogs > 0, bars, (error) => toaster.toast({ title: strings.hdrFailed, body: error }));
   const toggle = () => setHints(!hints);
 
   const step = (by: number) => onIndex((index + by + shots.length) % shots.length); // past either end, round to the other
@@ -151,8 +151,6 @@ function Original({ shots, index, onIndex, onClose, onDelete }: { shots: Shot[];
         onGamepadDirection={takeAll}
         onOptionsButton={toggle}
         onOptionsActionDescription={hints ? strings.hide : strings.show}
-        onSecondaryButton={shot.hdr ? hdr.toggle : undefined}
-        onSecondaryActionDescription={shot.hdr ? (hdr.on ? strings.closeHdr : strings.hdrView) : undefined}
         style={{ position: "fixed", top: 0, left: 0, right: 0, bottom: 0, zIndex: under ? 100 : coverSteamBars, background: "#000" }}
       >
         <div onClick={toggle} style={{ position: "absolute", inset: 0 }}>
@@ -168,6 +166,12 @@ export function Viewer() {
   const [sort, setSort] = useState<Sort>("newest");
   const [open, setOpen] = useState<number | null>(null);
   const [at, setAt] = useState(""); // the card the cursor goes to: the newest at first, then the one last viewed
+  useEffect(() => {
+    viewHdr(true);
+    return () => {
+      viewHdr(false);
+    };
+  }, []);
   useEffect(() => {
     listShots().then((list) => {
       setShots(list);

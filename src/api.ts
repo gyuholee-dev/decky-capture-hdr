@@ -44,6 +44,7 @@ export interface Options {
   avifSubsampling: "444" | "420";
   avifDepth: 8 | 10 | 12;
   avifLossless: boolean;
+  alwaysHdr: boolean; // the screen stays in HDR mode; otherwise it is only while the viewer is open
 }
 
 export const OPTION_DEFAULTS: Options = {
@@ -65,6 +66,7 @@ export const OPTION_DEFAULTS: Options = {
   avifSubsampling: "444",
   avifDepth: 10,
   avifLossless: false,
+  alwaysHdr: true,
 };
 
 export interface Settings {
@@ -101,6 +103,6 @@ export const capture = callable<[string], Captured | null>("capture");
 export const getImage = callable<[string], string>("get_image");
 export const showHdr = callable<[string, number, number, number], string>("show_hdr"); // holes: top, bottom, right // returns what went wrong, or nothing
 export const prepareHdr = callable<[string], void>("prepare_hdr"); // converts ahead, for a quick showHdr
-// keepOutput: full screen goes on with an SDR picture, so the screen stays in its HDR mode
-export const hideHdr = callable<[boolean], void>("hide_hdr");
+export const hideHdr = callable<[], void>("hide_hdr");
+export const viewHdr = callable<[boolean], void>("view_hdr"); // the screen is in HDR mode while the viewer is open
 export const deleteShot = callable<[string], Shot[]>("delete_shot");

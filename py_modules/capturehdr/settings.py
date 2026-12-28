@@ -32,6 +32,7 @@ OPTION_DEFAULTS = {
     "avifSubsampling": "444",
     "avifDepth": 10,
     "avifLossless": False,
+    "alwaysHdr": True,
 }
 
 

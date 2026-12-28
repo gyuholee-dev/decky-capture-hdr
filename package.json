@@ -1,6 +1,6 @@
 {
   "name": "decky-capture-hdr",
-  "version": "0.0.4",
+  "version": "0.0.5",
   "description": "CaptureHDR is a Decky plugin that extends Steam game screenshots.",
   "type": "module",
   "scripts": {
