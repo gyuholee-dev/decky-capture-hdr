@@ -9,6 +9,9 @@ serve every picture until full screen is closed.
 
 Steam raises its HDR brightness slider and the HDR gain only while gamescope says the app wants HDR, which it judges
 by the picture underneath, never by an overlay window. So that signal is raised too, and put back afterwards.
+
+A program that colors the whole screen (a gamescope color table) would color the picture again. CAPTUREHDR_HDR_VIEW
+on the root window of :0 is 1 while the window is up, so such a program can step aside; it is removed afterwards.
 """
 from __future__ import annotations
 
@@ -21,7 +24,7 @@ import threading
 import time
 from typing import Optional
 
-from . import convert
+from . import convert, hdr
 
 PYTHON = "/usr/bin/python3"  # the system's: Decky's own Python is a frozen program that cannot run a script
 WINDOW = os.path.join(os.path.dirname(__file__), "hdr_window.py")
@@ -29,6 +32,7 @@ KEPT = 4  # converted pictures kept for the next show (9 MB each on a 1920x1200 
 LIMIT = 600  # seconds: a window nobody closed must not cover the screen for ever
 FORCE = "GAMESCOPE_DEBUG_FORCE_HDR10_PQ_OUTPUT"  # gamescope's switch for HDR output without an HDR game
 WANTS = "GAMESCOPE_COLOR_APP_WANTS_HDR_FEEDBACK"  # what Steam reads to decide that HDR is in use
+SHOWING = "CAPTUREHDR_HDR_VIEW"  # for other programs: the HDR window is up
 
 
 class HdrView:
@@ -43,6 +47,7 @@ class HdrView:
         self.process: Optional[subprocess.Popen] = None
         self.asked = 0  # counts show and hide requests: an older show gives up
         self.forced = os.path.join(work_root, "hdr_forced")  # exists while HDR output is forced by us
+        self.signalled = os.path.join(work_root, "hdr_showing")  # exists while SHOWING is set
 
     def _xprop(self, *arguments: str) -> str:
         env = convert.environment()
@@ -58,6 +63,16 @@ class HdrView:
             self._xprop("-remove", FORCE)
             os.remove(self.forced)
 
+    def _signal(self, on: bool) -> None:
+        """Sets or removes SHOWING. Call with self.state held."""
+        if on:
+            os.makedirs(self.work_root, exist_ok=True)
+            open(self.signalled, "w").close()
+            self._xprop("-f", SHOWING, "32c", "-set", SHOWING, "1")
+        elif os.path.exists(self.signalled):
+            self._xprop("-remove", SHOWING)
+            os.remove(self.signalled)
+
     def _next(self) -> int:
         with self.state:
             self.asked += 1
@@ -69,6 +84,9 @@ class HdrView:
         if process:
             process.kill()
             process.wait()
+        with self.state:
+            if not self.process:  # no newer show has put a window up meanwhile
+                self._signal(False)
 
     def hide(self, keep_output: bool = False) -> None:
         """Ends the window, and the forced HDR output unless full screen goes on with another picture.
@@ -113,11 +131,19 @@ class HdrView:
             os.makedirs(self.cache, exist_ok=True)
             work = tempfile.mkdtemp(dir=self.work_root)
             try:
-                decoded = os.path.join(work, "decoded.png")
                 made = os.path.join(work, "screen.raw")
-                convert.run(["avifdec", "-d", "16", "--png-compress", "0", source, decoded])
                 fit = "scale=%d:%d:force_original_aspect_ratio=decrease:flags=lanczos,pad=%d:%d:-1:-1:black" % (width, height, width, height)
-                convert.ffmpeg(decoded, "-vf", fit, "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "x2bgr10le", made)
+                output = ["-vf", fit, "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "x2bgr10le", made]
+                if source.endswith(".jpg"):
+                    pixels = os.path.join(work, "pixels.raw")
+                    size = "%dx%d" % hdr.decode_jpg(source, pixels)
+                    convert.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "x2bgr10le", "-s", size, "-i", pixels, *output])
+                else:
+                    if source.endswith(".avif"):
+                        decoded = os.path.join(work, "decoded.png")
+                        convert.run(["avifdec", "-d", "16", "--png-compress", "0", source, decoded])
+                        source = decoded
+                    convert.ffmpeg(source, *output)
                 os.replace(made, raw)
             finally:
                 shutil.rmtree(work, ignore_errors=True)
@@ -134,6 +160,10 @@ class HdrView:
                 return False
             try:
                 raw = self.prepare(source)
+                with self.state:
+                    if turn != self.asked:
+                        return False
+                    self._signal(True)  # before the picture is up, to give others time to step aside
                 if not self._draw(raw, holes, turn):
                     return False
                 self._force(turn)  # only now, so that the screen changes with the picture already up

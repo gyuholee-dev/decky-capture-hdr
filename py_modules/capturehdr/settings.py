@@ -6,20 +6,22 @@ import json
 import os
 
 PRESET_DEFAULTS = [
-    {"sdrFormat": "jpg", "quality": 85, "saveAvif": False, "compression": 6, "size": 100},  # JPG standard quality
+    {"sdrFormat": "jpg", "quality": 95, "saveAvif": False, "compression": 6, "size": 100},  # JPG standard quality
     {"sdrFormat": "png", "quality": 100, "saveAvif": False, "compression": 6, "size": 100},  # PNG high quality
     {"sdrFormat": "png", "quality": 100, "saveAvif": True, "compression": 6, "size": 100},  # custom
 ]
 CUSTOM = 2
+TONE_MAPPERS = ("bt.2446a", "bt.2390", "spline", "mobius", "hable")  # names of libplacebo
 
 OPTION_DEFAULTS = {
     "captureArea": "game",
+    "toneMapper": "bt.2446a",
     "fileName": "time",
     "gameFolders": False,
     "notify": True,
     "metadata": True,
     "resize": "lanczos",
-    "jpgSubsampling": "420",
+    "jpgSubsampling": "444",
     "jpgProgressive": False,
     "jpgOptimize": True,
     "pngFilter": "adaptive",
@@ -56,6 +58,8 @@ def normalize(stored, folder: str) -> dict:
         result["presets"][index]["sdrFormat"] = PRESET_DEFAULTS[index]["sdrFormat"]
         result["presets"][index]["saveAvif"] = False
     result["options"] = _merged(OPTION_DEFAULTS, stored.get("options"))
+    if result["options"]["toneMapper"] not in TONE_MAPPERS:
+        result["options"]["toneMapper"] = OPTION_DEFAULTS["toneMapper"]
     return result
 
 

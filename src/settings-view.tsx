@@ -55,6 +55,7 @@ export function SettingsView() {
       <PanelSection>
       <Section id="save" title={strings.sectionSave} first>
         <PanelSectionRow>{choice("captureArea", strings.captureArea, strings.captureAreaDescription, [["game", strings.captureGame], ["screen", strings.captureScreen]])}</PanelSectionRow>
+        <PanelSectionRow>{choice("toneMapper", strings.toneMapper, strings.toneMapperDescription, [["bt.2446a", "BT.2446a"], ["bt.2390", "BT.2390"], ["spline", "Spline"], ["mobius", "Mobius"], ["hable", "Hable"]])}</PanelSectionRow>
         <PanelSectionRow>{choice("fileName", strings.fileName, strings.fileNameDescription, [["time", strings.fileNameTime], ["game", strings.fileNameGame]])}</PanelSectionRow>
         <PanelSectionRow>{toggle("gameFolders", strings.gameFolders, strings.gameFoldersDescription)}</PanelSectionRow>
         <PanelSectionRow>{toggle("notify", strings.notify, strings.notifyDescription)}</PanelSectionRow>

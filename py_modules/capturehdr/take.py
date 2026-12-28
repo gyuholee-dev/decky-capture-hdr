@@ -7,9 +7,10 @@ import shutil
 import tempfile
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from typing import List
 
-from . import convert, gamescope, look
+from . import convert, gamescope, hdr, look
 from .settings import CUSTOM
 from .shots import Shots
 
@@ -40,16 +41,17 @@ def take(settings: dict, game: str, shots: Shots, work_root: str, runtime_dir: s
     try:
         sdr_source = os.path.join(work, "sdr.png")
         hdr_source = os.path.join(work, "hdr.avif")
+        wide = os.path.join(work, "wide.png")  # 16 bit, decoded once
         with _capturing:
             now = time.time()
             gamescope.capture(hdr_source, kind, runtime_dir)
             table = look.current(runtime_dir)  # as it was at the moment of the capture
-        if table and convert.avif_colors(hdr_source)[1] == convert.PQ:
-            looked = os.path.join(work, "looked.avif")
-            look.apply(table, hdr_source, looked, work)
-            hdr_source = looked
-        convert.to_sdr(hdr_source, sdr_source, work)
-        is_hdr = convert.avif_colors(hdr_source)[1] == convert.PQ
+        primaries, transfer, light = convert.avif_colors(hdr_source)
+        is_hdr = transfer == convert.PQ
+        if is_hdr:
+            light = hdr.decode(hdr_source, table, wide, work)
+        elif avif:
+            convert.run(["avifdec", "-d", "16", "--png-compress", "0", hdr_source, wide])
 
         game = safe_name(game)
         folder = os.path.join(settings["folder"], game) if options["gameFolders"] else settings["folder"]
@@ -61,12 +63,20 @@ def take(settings: dict, game: str, shots: Shots, work_root: str, runtime_dir: s
         comment = "%s, %s" % (game, date) if options["metadata"] else ""
 
         saved: List[str] = []
+        thumbnail = os.path.join(work, "thumbnail.jpg")
+        extension = preset["sdrFormat"]
+        in_hdr = is_hdr and (extension == "png" or bool(hdr.tool()))
+        kept = ""
+        if is_hdr and not in_hdr:  # the viewer needs a copy of the capture to show this file in HDR
+            kept = os.path.join(work, "kept.avif")
+            command = ["avifenc", "-s", "8", "-d", "10", "--lossless", "--cicp", "%d/%d/0" % (primaries, transfer)]
+            convert.run(command + ["--clli", "%d,%d" % light, wide, kept])
 
-        def record(path: str, extension: str, width: int, height: int, hdr: bool) -> None:
+        def record(path: str, extension: str, width: int, height: int, is_file_hdr: bool) -> None:
             identifier = shots.new_id()
-            convert.thumbnail(sdr_source, shots.thumbnail_path(identifier))
+            shutil.copyfile(thumbnail, shots.thumbnail_path(identifier))
             # What the viewer shows in HDR: the saved file if it is HDR itself, else a copy of the capture.
-            hdr_path = path if hdr else shots.keep_hdr(identifier, hdr_source) if is_hdr else ""
+            hdr_path = path if is_file_hdr else shots.keep_hdr(identifier, kept) if kept else ""
             shots.add(
                 {
                     "id": identifier,
@@ -82,18 +92,32 @@ def take(settings: dict, game: str, shots: Shots, work_root: str, runtime_dir: s
             )
             saved.append(path)
 
-        extension = preset["sdrFormat"]
+        def make_sdr() -> None:
+            convert.to_sdr(hdr_source, wide if is_hdr else "", sdr_source, options["toneMapper"])
+            convert.thumbnail(sdr_source, thumbnail)
+
         out = free_path(folder, stem, extension)
-        if extension == "jpg":
-            width, height = convert.to_jpg(sdr_source, out, preset, options, comment)
-        else:
-            fields = {"Title": game, "Creation Time": date} if options["metadata"] else {}
-            width, height = convert.to_png(sdr_source, out, preset, options, fields)
-        record(out, extension, width, height, False)
-        if avif:
-            out = free_path(folder, stem, "avif")
-            width, height, hdr = convert.to_avif(hdr_source, out, preset, options, comment, work)
-            record(out, "avif", width, height, hdr)
+        fields = {"Title": game, "Creation Time": date} if options["metadata"] else {}
+        # The files are encoded side by side: an HDR PNG and the AVIF need only the decoded capture.
+        with ThreadPoolExecutor(3) as pool:
+            sdr = pool.submit(make_sdr)
+            avif_out = free_path(folder, stem, "avif") if avif else ""
+            avif_done = pool.submit(convert.to_avif, wide, avif_out, preset, options, comment, work, primaries, transfer, light) if avif else None
+            if in_hdr and extension == "png":
+                width, height = hdr.to_png(wide, out, preset, options, light, fields)
+                sdr.result()
+            else:
+                sdr.result()
+                if in_hdr:
+                    width, height = hdr.to_jpg(wide, sdr_source, out, preset, options, light, comment, work)
+                elif extension == "jpg":
+                    width, height = convert.to_jpg(sdr_source, out, preset, options, comment)
+                else:
+                    width, height = convert.to_png(sdr_source, out, preset, options, fields)
+            record(out, extension, width, height, in_hdr)
+            if avif_done:
+                width, height, avif_hdr = avif_done.result()
+                record(avif_out, "avif", width, height, avif_hdr)
         return saved
     finally:
         shutil.rmtree(work, ignore_errors=True)

@@ -1,6 +1,7 @@
 """Turns gamescope's captures into the files the settings ask for, with the system's ffmpeg, cjpeg and avif tools."""
 from __future__ import annotations
 
+import logging
 import os
 import struct
 import subprocess
@@ -11,7 +12,7 @@ from xml.sax.saxutils import escape
 TIMEOUT = 120
 PQ = 16  # the transfer characteristic of HDR pictures
 AVIF_QUALITY = 90  # the settings have no AVIF quality yet
-# The brightness in nits that becomes white in an SDR copy of an HDR screen, measured against gamescope's own
+# The brightness in nits that becomes white when tone mapping is not possible, measured against gamescope's own
 # SDR screenshots.
 SDR_WHITE = 510
 
@@ -49,13 +50,18 @@ def _scale(size: Tuple[int, int], original: Tuple[int, int], method: str) -> Lis
     return [] if size == original else ["scale=%d:%d:flags=%s" % (size[0], size[1], method)]
 
 
-def to_sdr(source: str, out: str, work: str) -> None:
-    """An 8 bit sRGB PNG of a captured AVIF."""
-    if avif_colors(source)[1] != PQ:
+def to_sdr(source: str, wide: str, out: str, tone_mapper: str) -> None:
+    """An 8 bit sRGB PNG of a capture. An HDR one is read from `wide`, its PQ PNG with its light level (hdr.decode)."""
+    if not wide:
         run(["avifdec", "-d", "8", source, out])
         return
-    wide = os.path.join(work, "pq.png")
-    run(["avifdec", "-d", "16", source, wide])
+    mapping = "libplacebo=tonemapping=%s:peak_detect=0:colorspace=gbr:color_primaries=bt709" % tone_mapper
+    mapping += ":color_trc=iec61966-2-1:range=pc:format=rgb24"
+    try:
+        ffmpeg(wide, "-vf", mapping, "-frames:v", "1", "-update", "1", out)
+        return
+    except RuntimeError:
+        logging.getLogger(__name__).warning("libplacebo failed, clipping at %d nits", SDR_WHITE, exc_info=True)
     chain = (
         "zscale=tin=smpte2084:pin=bt2020:min=gbr:rin=full:t=linear:npl=%d,format=gbrpf32le,"
         "zscale=p=bt709,tonemap=clip:desat=0,zscale=t=iec61966-2-1:m=gbr:r=pc,format=rgb24" % SDR_WHITE
@@ -126,12 +132,12 @@ def avif_colors(path: str) -> Tuple[int, int, Optional[Tuple[int, int]]]:
     return primaries, transfer, light
 
 
-def to_avif(source: str, out: str, preset: dict, options: dict, comment: str, work: str) -> Tuple[int, int, bool]:
-    """Returns width, height and whether the picture is HDR."""
-    primaries, transfer, light = avif_colors(source)
+def to_avif(
+    decoded: str, out: str, preset: dict, options: dict, comment: str, work: str,
+    primaries: int, transfer: int, light: Optional[Tuple[int, int]],
+) -> Tuple[int, int, bool]:
+    """From a 16 bit PNG of the capture. Returns width, height and whether the picture is HDR."""
     hdr = transfer == PQ
-    decoded = os.path.join(work, "decoded.png")
-    run(["avifdec", "-d", "16", source, decoded])
     original = png_size(decoded)
     size = original
     if preset["size"] < 100:

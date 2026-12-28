@@ -19,7 +19,7 @@ export const PRESET_CUSTOM = 2;
 
 // The presets as they are before any change: what a reset restores, and where the sliders mark the default.
 export const PRESET_DEFAULTS: Preset[] = [
-  { sdrFormat: "jpg", quality: 85, saveAvif: false, compression: 6, size: 100 },
+  { sdrFormat: "jpg", quality: 95, saveAvif: false, compression: 6, size: 100 },
   { sdrFormat: "png", quality: 100, saveAvif: false, compression: 6, size: 100 },
   { sdrFormat: "png", quality: 100, saveAvif: true, compression: 6, size: 100 },
 ];
@@ -27,6 +27,7 @@ export const PRESET_DEFAULTS: Preset[] = [
 // The values of the settings page: they apply to every preset.
 export interface Options {
   captureArea: "game" | "screen"; // the game's picture only, or the whole screen with overlays
+  toneMapper: "bt.2446a" | "bt.2390" | "spline" | "mobius" | "hable"; // how HDR becomes SDR
   fileName: "time" | "game";
   gameFolders: boolean;
   notify: boolean;
@@ -47,12 +48,13 @@ export interface Options {
 
 export const OPTION_DEFAULTS: Options = {
   captureArea: "game",
+  toneMapper: "bt.2446a",
   fileName: "time",
   gameFolders: false,
   notify: true,
   metadata: true,
   resize: "lanczos",
-  jpgSubsampling: "420",
+  jpgSubsampling: "444",
   jpgProgressive: false,
   jpgOptimize: true,
   pngFilter: "adaptive",

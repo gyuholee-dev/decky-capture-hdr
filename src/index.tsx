@@ -1,5 +1,7 @@
 import { definePlugin, routerHook } from "@decky/api";
+import { Focusable } from "@decky/ui";
 
+import { takeInPanel } from "./edges";
 import { TitleView } from "./header";
 import { PluginIcon } from "./icons";
 import { InfoPage, infoRoute } from "./info-page";
@@ -11,7 +13,7 @@ import { watchScreenshots } from "./watch";
 
 // The panel's body: the main view, or the settings view in its place.
 function Content() {
-  return useView() === "settings" ? <SettingsView /> : <Panel />;
+  return <Focusable onGamepadDirection={takeInPanel}>{useView() === "settings" ? <SettingsView /> : <Panel />}</Focusable>;
 }
 
 export default definePlugin(() => {
