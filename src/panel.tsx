@@ -25,7 +25,7 @@ function PresetGroup({ settings, change }: GroupProps) {
   const custom = settings.preset === PRESET_CUSTOM;
   const changePreset = (patch: Partial<Preset>) =>
     change({ presets: settings.presets.map((item, index) => (index === settings.preset ? { ...item, ...patch } : item)) });
-  const slider = (key: "size" | "compression" | "quality", label: string, description: string, min: number, max: number, step: number, suffix?: string) => (
+  const slider = (key: "size" | "compression" | "quality" | "avifQuality", label: string, description: string, min: number, max: number, step: number, suffix?: string) => (
     <PanelSectionRow>
       <SliderField
         label={label}
@@ -48,24 +48,20 @@ function PresetGroup({ settings, change }: GroupProps) {
         <PanelSectionRow>
           <DropdownItem
             layout="below"
-            label={strings.sdrFormat}
-            description={<KeepAll>{strings.sdrFormatDescription}</KeepAll>}
-            rgOptions={[{ data: "jpg", label: "JPG" }, { data: "png", label: "PNG" }]}
-            selectedOption={preset.sdrFormat}
-            onChange={(option) => changePreset({ sdrFormat: option.data })}
+            label={strings.format}
+            description={<KeepAll>{strings.formatDescription}</KeepAll>}
+            rgOptions={[{ data: "jpg", label: "JPG" }, { data: "png", label: "PNG" }, { data: "avif", label: "AVIF" }]}
+            selectedOption={preset.format}
+            onChange={(option) => changePreset({ format: option.data })}
           />
         </PanelSectionRow>
       )}
-      {slider("size", strings.size, strings.sizeDescription, 10, 100, 5, "%")}
+      {slider("size", strings.size, strings.sizeDescription, 25, 100, 25, "%")}
       {/* PNG is lossless: its own option is the compression level. */}
-      {preset.sdrFormat === "png" && slider("compression", strings.compression, strings.compressionDescription, 0, 9, 1)}
-      {/* Quality belongs to JPG. */}
-      {preset.sdrFormat === "jpg" && slider("quality", strings.quality, strings.qualityDescription, 10, 100, 5)}
-      {custom && (
-        <PanelSectionRow>
-          <ToggleField label={strings.saveAvif} description={<KeepAll>{strings.saveAvifDescription}</KeepAll>} checked={preset.saveAvif} onChange={(saveAvif) => changePreset({ saveAvif })} />
-        </PanelSectionRow>
-      )}
+      {preset.format === "png" && slider("compression", strings.compression, strings.compressionDescription, 0, 9, 1)}
+      {preset.format === "jpg" && slider("quality", strings.quality, strings.qualityDescription, 10, 100, 5)}
+      {/* Lossless, chosen in the settings, leaves no quality to set. */}
+      {preset.format === "avif" && !settings.options.avifLossless && slider("avifQuality", strings.quality, strings.qualityDescription, 10, 100, 5)}
     </CollapsibleSection>
   );
 }

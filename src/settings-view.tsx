@@ -38,10 +38,10 @@ export function SettingsView() {
       <ScrollPadding />
       <PanelSection>
         <PanelSectionRow>{toggle("alwaysHdr", strings.alwaysHdr, strings.alwaysHdrDescription)}</PanelSectionRow>
-        <PanelSectionRow>{choice("captureArea", strings.captureArea, strings.captureAreaDescription, [["game", strings.captureGame], ["screen", strings.captureScreen]])}</PanelSectionRow>
+        <PanelSectionRow>{choice("captureArea", strings.captureArea, strings.captureAreaDescription, [["game", strings.captureGame], ["screen", strings.captureScreen], ["clean", strings.captureClean]])}</PanelSectionRow>
         <CollapsibleSection storageKey="capture-hdr.open.save" title={strings.sectionSave}>
           <PanelSectionRow>{choice("fileName", strings.fileName, strings.fileNameDescription, [["time", strings.fileNameTime], ["game", strings.fileNameGame]])}</PanelSectionRow>
-          <PanelSectionRow>{choice("resize", strings.resize, strings.resizeDescription, [["lanczos", "Lanczos"], ["bilinear", "Bilinear"]])}</PanelSectionRow>
+          <PanelSectionRow>{choice("resize", strings.resize, strings.resizeDescription, [["lanczos", "Lanczos"], ["bilinear", "Bilinear"], ["neighbor", "Nearest"]])}</PanelSectionRow>
           <PanelSectionRow>{choice("toneMapper", strings.toneMapper, strings.toneMapperDescription, [["bt.2446a", "BT.2446a"], ["bt.2390", "BT.2390"], ["spline", "Spline"], ["mobius", "Mobius"], ["hable", "Hable"]])}</PanelSectionRow>
           <PanelSectionRow>{toggle("gameFolders", strings.gameFolders, strings.gameFoldersDescription)}</PanelSectionRow>
           <PanelSectionRow>{toggle("notify", strings.notify, strings.notifyDescription)}</PanelSectionRow>

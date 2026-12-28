@@ -5,11 +5,12 @@ import json
 import os
 
 PRESET_DEFAULTS = [
-    {"sdrFormat": "jpg", "quality": 95, "saveAvif": False, "compression": 6, "size": 100},  # JPG standard quality
-    {"sdrFormat": "png", "quality": 100, "saveAvif": False, "compression": 6, "size": 100},  # PNG high quality
-    {"sdrFormat": "png", "quality": 100, "saveAvif": True, "compression": 6, "size": 100},  # custom
+    {"format": "jpg", "quality": 95, "avifQuality": 90, "compression": 6, "size": 100},  # JPG standard quality
+    {"format": "png", "quality": 100, "avifQuality": 90, "compression": 6, "size": 100},  # PNG high quality
+    {"format": "png", "quality": 100, "avifQuality": 90, "compression": 6, "size": 100},  # custom
 ]
-CUSTOM = 2
+FORMATS = ("jpg", "png", "avif")
+CAPTURE_AREAS = ("game", "screen", "clean")  # "clean": the screen without its overlays
 TONE_MAPPERS = ("bt.2446a", "bt.2390", "spline", "mobius", "hable")  # names of libplacebo
 
 OPTION_DEFAULTS = {
@@ -55,9 +56,13 @@ def normalize(stored, folder: str) -> dict:
     result["presets"] = [_merged(default, presets[i] if i < len(presets) else None) for i, default in enumerate(PRESET_DEFAULTS)]
     # What a preset's name promises stays fixed.
     for index in (0, 1):
-        result["presets"][index]["sdrFormat"] = PRESET_DEFAULTS[index]["sdrFormat"]
-        result["presets"][index]["saveAvif"] = False
+        result["presets"][index]["format"] = PRESET_DEFAULTS[index]["format"]
+    for index, preset in enumerate(result["presets"]):
+        if preset["format"] not in FORMATS:
+            preset["format"] = PRESET_DEFAULTS[index]["format"]
     result["options"] = _merged(OPTION_DEFAULTS, stored.get("options"))
+    if result["options"]["captureArea"] not in CAPTURE_AREAS:
+        result["options"]["captureArea"] = OPTION_DEFAULTS["captureArea"]
     if result["options"]["toneMapper"] not in TONE_MAPPERS:
         result["options"]["toneMapper"] = OPTION_DEFAULTS["toneMapper"]
     return result

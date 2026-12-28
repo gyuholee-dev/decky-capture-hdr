@@ -10,8 +10,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Callable, List, Optional, Set, Tuple
 
-from . import convert, gamescope, hdr, look
-from .settings import CUSTOM
+from . import convert, gamescope, hdr, look, overlays
 from .shots import Shots
 
 _capturing = threading.Lock()  # captures follow one another; the conversions may overlap
@@ -47,7 +46,8 @@ def _encode(
     extension: str, in_hdr: bool, wide: str, sdr_source: str, wait_for_sdr: Callable[[], None], out: str,
     preset: dict, options: dict, light: Optional[Tuple[int, int]], comment: str, fields: dict, work: str,
 ) -> Tuple[int, int]:
-    """Writes the preset's file. Returns its width and height; the tone mapped picture is ready by then."""
+    """Writes the preset's file, which is not an AVIF. Returns its width and height; the tone mapped picture is ready
+    by then."""
     if in_hdr and extension == "png":  # made from the capture alone, so it does not wait for the tone mapping
         size = hdr.to_png(wide, out, preset, options, light, fields)
         wait_for_sdr()
@@ -84,9 +84,8 @@ def _take(
     """Fills `claimed` with the names it takes and `saved` with the files it has listed."""
     preset = settings["presets"][settings["preset"]]
     options = settings["options"]
-    extension = preset["sdrFormat"]
-    avif = settings["preset"] == CUSTOM and preset["saveAvif"]
-    kind = gamescope.SCREEN if options["captureArea"] == "screen" else gamescope.GAME
+    extension = preset["format"]
+    kind = gamescope.GAME if options["captureArea"] == "game" else gamescope.SCREEN
     capture = os.path.join(work, "hdr.avif")
     sdr_source = os.path.join(work, "sdr.png")
     wide = os.path.join(work, "wide.png")  # 16 bit, decoded once
@@ -94,13 +93,17 @@ def _take(
 
     with _capturing:
         now = time.time()
-        gamescope.capture(capture, kind, runtime_dir)
+        if options["captureArea"] == "clean":
+            with overlays.hidden() as show_again:
+                gamescope.capture(capture, kind, runtime_dir, sent=show_again)
+        else:
+            gamescope.capture(capture, kind, runtime_dir)
         table = look.current(runtime_dir)  # as it was at the moment of the capture
     primaries, transfer, light = convert.avif_colors(capture)
     is_hdr = transfer == convert.PQ
     if is_hdr:
         light = hdr.decode(capture, table, wide, work)
-    elif avif:
+    elif extension == "avif":
         convert.decode_avif(capture, wide, 16)
 
     folder = os.path.join(settings["folder"], game) if options["gameFolders"] else settings["folder"]
@@ -112,7 +115,7 @@ def _take(
     comment = "%s, %s" % (game, date) if options["metadata"] else ""
     fields = {"Title": game, "Creation Time": date} if options["metadata"] else {}
 
-    in_hdr = is_hdr and (extension == "png" or bool(hdr.tool()))
+    in_hdr = is_hdr and (extension != "jpg" or bool(hdr.tool()))
     # The viewer needs a copy of the capture to show an SDR file of an HDR screen in HDR.
     kept = _lossless_copy(wide, work, primaries, transfer, light) if is_hdr and not in_hdr else ""
 
@@ -142,15 +145,13 @@ def _take(
 
     out = claim_path(folder, stem, extension)
     claimed.append(out)
-    # The files are encoded side by side: an HDR PNG and the AVIF need only the decoded capture.
-    with ThreadPoolExecutor(3) as pool:
+    # The tone mapping runs beside the encoding: an HDR PNG and an AVIF need only the decoded capture.
+    with ThreadPoolExecutor(1) as pool:
         sdr = pool.submit(make_sdr)
-        if avif:
-            avif_out = claim_path(folder, stem, "avif")
-            claimed.append(avif_out)
-            avif_done = pool.submit(convert.to_avif, wide, avif_out, preset, options, comment, work, primaries, transfer, light)
-        size = _encode(extension, in_hdr, wide, sdr_source, sdr.result, out, preset, options, light, comment, fields, work)
+        if extension == "avif":
+            width, height, _hdr = convert.to_avif(wide, out, preset, options, comment, work, primaries, transfer, light)
+            size = width, height
+            sdr.result()  # the thumbnail is made with it
+        else:
+            size = _encode(extension, in_hdr, wide, sdr_source, sdr.result, out, preset, options, light, comment, fields, work)
         record(out, extension, size, in_hdr)
-        if avif:
-            width, height, avif_hdr = avif_done.result()
-            record(avif_out, "avif", (width, height), avif_hdr)

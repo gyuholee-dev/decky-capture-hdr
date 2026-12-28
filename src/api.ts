@@ -1,38 +1,38 @@
 // What the frontend asks of the backend. The mockup answers these in preview/backend.ts.
 import { callable } from "@decky/api";
 
-export type SdrFormat = "jpg" | "png";
+export type Format = "jpg" | "png" | "avif";
 
 export interface Preset {
-  sdrFormat: SdrFormat; // HDR screens are always saved as AVIF
-  quality: number; // 1-100, for JPG and AVIF
-  saveAvif: boolean;
+  format: Format;
+  quality: number; // 1-100, for JPG
+  avifQuality: number; // 1-100, for AVIF that is not lossless
   compression: number; // PNG compression level, 0 to 9
   size: number; // percent of the original width and height
 }
 
 // The plugin's three presets, in this order. JPG standard quality and PNG high quality have a fixed format;
-// Custom can also change the format and save AVIF. Size and the format's own value are open in every preset.
+// Custom can also change the format, AVIF among them. Size and the format's own value are open in every preset.
 export const PRESET_JPG = 0;
 export const PRESET_PNG = 1;
 export const PRESET_CUSTOM = 2;
 
 // The presets as they are before any change: what a reset restores, and where the sliders mark the default.
 export const PRESET_DEFAULTS: Preset[] = [
-  { sdrFormat: "jpg", quality: 95, saveAvif: false, compression: 6, size: 100 },
-  { sdrFormat: "png", quality: 100, saveAvif: false, compression: 6, size: 100 },
-  { sdrFormat: "png", quality: 100, saveAvif: true, compression: 6, size: 100 },
+  { format: "jpg", quality: 95, avifQuality: 90, compression: 6, size: 100 },
+  { format: "png", quality: 100, avifQuality: 90, compression: 6, size: 100 },
+  { format: "png", quality: 100, avifQuality: 90, compression: 6, size: 100 },
 ];
 
 // The values of the settings page: they apply to every preset.
 export interface Options {
-  captureArea: "game" | "screen"; // the game's picture only, or the whole screen with overlays
+  captureArea: "game" | "screen" | "clean"; // the game's own picture, what the screen shows, or that without overlays
   toneMapper: "bt.2446a" | "bt.2390" | "spline" | "mobius" | "hable"; // how HDR becomes SDR
   fileName: "time" | "game";
   gameFolders: boolean;
   notify: boolean;
   metadata: boolean;
-  resize: "lanczos" | "bilinear";
+  resize: "lanczos" | "bilinear" | "neighbor"; // ffmpeg's names for them
   jpgSubsampling: "444" | "422" | "420";
   jpgProgressive: boolean;
   jpgOptimize: boolean;

@@ -16,9 +16,10 @@ import select
 import socket
 import struct
 import time
+from typing import Callable, Optional
 
 GAME = 1  # the game's picture only, at its own resolution
-SCREEN = 3  # everything on the screen
+SCREEN = 3  # what the screen shows: scaled and filtered, with whatever is drawn over the game
 
 _TAKE_SCREENSHOT = 2  # request of gamescope_control
 _SCREENSHOT_TAKEN = 2  # event of gamescope_control
@@ -54,7 +55,7 @@ def _messages(sock: socket.socket):
         buffer += chunk
 
 
-def _request(socket_path: str, path: str, kind: int, timeout: float) -> None:
+def _request(socket_path: str, path: str, kind: int, timeout: float, sent: Optional[Callable[[], None]]) -> None:
     display, registry, callback, control = 1, 2, 3, 4
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
         sock.settimeout(timeout)
@@ -76,6 +77,8 @@ def _request(socket_path: str, path: str, kind: int, timeout: float) -> None:
             raise CaptureError("gamescope_control is not available")
         _send(sock, registry, 0, struct.pack("=I", found[0]) + _string("gamescope_control") + struct.pack("=II", found[1], control))
         _send(sock, control, _TAKE_SCREENSHOT, _string(path) + struct.pack("=II", kind, 0))
+        if sent:
+            sent()
         for sender, opcode, _body in messages:
             if sender == control and opcode == _SCREENSHOT_TAKEN:
                 return
@@ -118,15 +121,17 @@ class _Written:
         raise CaptureError("gamescope wrote no screenshot")
 
 
-def capture(target: str, kind: int, runtime_dir: str, timeout: float = 8.0) -> None:
-    """Writes a screenshot to `target`, an .avif path, without Steam taking it."""
+def capture(
+    target: str, kind: int, runtime_dir: str, timeout: float = 8.0, sent: Optional[Callable[[], None]] = None
+) -> None:
+    """Writes a screenshot to `target`, an .avif path, without Steam taking it. `sent` is called once it is asked for."""
     if not target.endswith(".avif"):
         raise ValueError("Steam takes every other format")
     link = "/tmp/capturehdr-%d-%d%s" % (os.getpid(), next(_count), os.path.splitext(target)[1])
     os.symlink(target, link)
     try:
         with _Written(target) as written:  # watching from before the request, so that nothing is missed
-            _request(os.path.join(runtime_dir, "gamescope-0"), link, kind, timeout)
+            _request(os.path.join(runtime_dir, "gamescope-0"), link, kind, timeout, sent)
             written.wait(timeout)
     except OSError as error:
         raise CaptureError("cannot reach gamescope: %s" % error)

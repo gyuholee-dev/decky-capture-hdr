@@ -11,7 +11,7 @@ from xml.sax.saxutils import escape
 
 TIMEOUT = 120
 PQ = 16  # the transfer characteristic of HDR pictures
-AVIF_QUALITY = 90  # the settings have no AVIF quality yet
+HDR_AVIF_DEPTH = 10  # an HDR capture's own depth; the bit depth setting is for SDR screens
 # The brightness in nits that becomes white when tone mapping is not possible, measured against gamescope's own
 # SDR screenshots.
 SDR_WHITE = 510
@@ -165,12 +165,13 @@ def to_avif(
         resized = os.path.join(work, "resized.png")
         save_picture(decoded, resized, "-vf", scale_filters(size, original, options["resize"])[0], "-pix_fmt", "rgb48be")
         decoded = resized
-    command = ["avifenc", "-s", str(options["avifSpeed"]), "-d", str(options["avifDepth"])]
+    depth = HDR_AVIF_DEPTH if hdr else options["avifDepth"]
+    command = ["avifenc", "-s", str(options["avifSpeed"]), "-d", str(depth)]
     if options["avifLossless"]:
         command += ["--lossless", "-y", "444", "--cicp", "%d/%d/0" % (primaries, transfer)]
     else:
         matrix = 9 if primaries == 9 else 1
-        command += ["-q", str(AVIF_QUALITY), "-y", options["avifSubsampling"], "--cicp", "%d/%d/%d" % (primaries, transfer, matrix)]
+        command += ["-q", str(preset["avifQuality"]), "-y", options["avifSubsampling"], "--cicp", "%d/%d/%d" % (primaries, transfer, matrix)]
     if hdr and light:
         command += ["--clli", "%d,%d" % light]
     if comment:
