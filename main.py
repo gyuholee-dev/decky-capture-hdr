@@ -42,12 +42,21 @@ class Plugin:
         )
         self.shots = Shots(decky.DECKY_PLUGIN_RUNTIME_DIR)
         self.hdr_view = HdrView(self.work_dir, self.runtime_dir)
+        decky.logger.info("CaptureHDR backend loaded (user=%s)", decky.DECKY_USER)
+
+    async def screen_ready(self):
+        """Steam's page has loaded, so gamescope is up: the screen and the window are got ready.
+
+        The backend alone cannot tell: at boot it is loaded before there is a display.
+        """
         try:
+            if not await in_thread(self.hdr_view.ready):
+                return
             await in_thread(self.hdr_view.hide)  # HDR output left forced by a backend that ended badly
-            await self._apply_hdr_mode(self.settings.load())
         except Exception:
             decky.logger.exception("Preparing the screen for HDR failed")
-        decky.logger.info("CaptureHDR backend loaded (user=%s)", decky.DECKY_USER)
+            return
+        await self._apply_hdr_mode(self.settings.load())
 
     async def _unload(self):
         self.hdr_view.close()

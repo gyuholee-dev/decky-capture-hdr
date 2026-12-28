@@ -10,7 +10,9 @@ given to gamescope is a link in /tmp to the wanted file.
 from __future__ import annotations
 
 import itertools
+import ctypes
 import os
+import select
 import socket
 import struct
 import time
@@ -81,6 +83,39 @@ def _request(socket_path: str, path: str, kind: int, timeout: float) -> None:
                 raise CaptureError("gamescope rejected the request")
 
 
+_IN_CLOSE_WRITE, _IN_MOVED_TO = 0x8, 0x80
+
+
+class _Written:
+    """Waits, by inotify, until a file has been written and closed, or moved into place."""
+
+    def __init__(self, path: str):
+        self.folder, self.name = os.path.split(os.path.abspath(path))
+
+    def __enter__(self):
+        libc = ctypes.CDLL(None, use_errno=True)
+        self.fd = libc.inotify_init1(os.O_CLOEXEC)
+        if self.fd < 0 or libc.inotify_add_watch(self.fd, os.fsencode(self.folder), _IN_CLOSE_WRITE | _IN_MOVED_TO) < 0:
+            raise CaptureError("cannot watch %s: %s" % (self.folder, os.strerror(ctypes.get_errno())))
+        return self
+
+    def __exit__(self, *_error):
+        if self.fd >= 0:
+            os.close(self.fd)
+
+    def wait(self, timeout: float) -> None:
+        deadline = time.monotonic() + timeout
+        while select.select([self.fd], [], [], max(0.0, deadline - time.monotonic()))[0]:
+            data, offset = os.read(self.fd, 4096), 0
+            while offset < len(data):
+                _watch, _mask, _cookie, length = struct.unpack_from("iIII", data, offset)
+                offset += 16
+                if data[offset : offset + length].rstrip(b"\0") == os.fsencode(self.name):
+                    return
+                offset += length
+        raise CaptureError("gamescope wrote no screenshot")
+
+
 def capture(target: str, kind: int, runtime_dir: str, timeout: float = 8.0) -> None:
     """Writes a screenshot to `target`, an .avif path, without Steam taking it."""
     if not target.endswith(".avif"):
@@ -88,17 +123,9 @@ def capture(target: str, kind: int, runtime_dir: str, timeout: float = 8.0) -> N
     link = "/tmp/capturehdr-%d-%d%s" % (os.getpid(), next(_count), os.path.splitext(target)[1])
     os.symlink(target, link)
     try:
-        _request(os.path.join(runtime_dir, "gamescope-0"), link, kind, timeout)
-        deadline = time.monotonic() + timeout
-        size = -1
-        while True:  # wait until the file stops growing
-            now = os.path.getsize(target) if os.path.exists(target) else 0
-            if now and now == size:
-                return
-            if time.monotonic() > deadline:
-                raise CaptureError("gamescope wrote no screenshot")
-            size = now
-            time.sleep(0.1)
+        with _Written(target) as written:  # watching from before the request, so that nothing is missed
+            _request(os.path.join(runtime_dir, "gamescope-0"), link, kind, timeout)
+            written.wait(timeout)
     except OSError as error:
         raise CaptureError("cannot reach gamescope: %s" % error)
     finally:

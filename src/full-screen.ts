@@ -6,8 +6,12 @@ import { hideHdr, prepareHdr, showHdr, Shot } from "./api";
 export function useSideMenu() {
   const [menu, setMenu] = useState(0);
   useEffect(() => {
-    const timer = setInterval(() => setMenu((window as any).SteamUIStore?.GetFocusedWindowInstance?.()?.MenuStore?.m_eOpenSideMenu ?? 0), 200);
-    return () => clearInterval(timer);
+    const store = (window as any).SteamUIStore?.GetFocusedWindowInstance?.()?.MenuStore;
+    if (!store) return;
+    setMenu(store.m_eOpenSideMenu ?? 0);
+    // Steam's store is a MobX object; its administration tells of every change.
+    const key = Object.getOwnPropertySymbols(store).find((symbol) => symbol.description === "mobx administration");
+    return key && store[key].observe_?.((change: { name: string; newValue: number }) => change.name === "m_eOpenSideMenu" && setMenu(change.newValue));
   }, []);
   return menu;
 }

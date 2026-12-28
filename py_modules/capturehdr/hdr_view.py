@@ -33,6 +33,7 @@ LIMIT = 600  # seconds: a window nobody closed must not cover the screen for eve
 FORCE = "GAMESCOPE_DEBUG_FORCE_HDR10_PQ_OUTPUT"  # gamescope's switch for HDR output without an HDR game
 WANTS = "GAMESCOPE_COLOR_APP_WANTS_HDR_FEEDBACK"  # what Steam reads to decide that HDR is in use
 SHOWING = "CAPTUREHDR_HDR_VIEW"  # for other programs: the HDR window is up
+CAN_HDR = "GAMESCOPE_DISPLAY_SUPPORTS_HDR"  # gamescope's word that it runs and its screen can show HDR
 
 
 class HdrView:
@@ -113,6 +114,13 @@ class HdrView:
                     if not self.viewing:
                         self._release()
 
+    def ready(self) -> bool:
+        """False before gamescope is up, in desktop mode, and on a screen without HDR: nothing is to be done then."""
+        try:
+            return self._xprop(CAN_HDR).strip().endswith("= 1")
+        except RuntimeError:  # no display to ask
+            return False
+
     def follow_standby(self) -> None:
         """Brings the screen and the window in line with self.standby, which the caller has just set."""
         with self.state:
@@ -138,11 +146,10 @@ class HdrView:
     def _force_output(self) -> bool:
         """Puts the screen in HDR mode. False when someone else forced it: theirs to end. Call with self.state
         held."""
-        if not os.path.exists(self.forced):
-            if self._xprop(FORCE).strip().endswith("= 1"):
-                return False
-            os.makedirs(self.work_root, exist_ok=True)
-            open(self.forced, "w").close()
+        if self._xprop(FORCE).strip().endswith("= 1"):
+            return os.path.exists(self.forced)
+        os.makedirs(self.work_root, exist_ok=True)
+        open(self.forced, "w").close()
         self._xprop("-f", FORCE, "32c", "-set", FORCE, "1")
         return True
 

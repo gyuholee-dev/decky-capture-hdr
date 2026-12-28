@@ -1,6 +1,7 @@
 import { definePlugin, routerHook } from "@decky/api";
 import { Focusable } from "@decky/ui";
 
+import { screenReady } from "./api";
 import { takeInPanel } from "./edges";
 import { TitleView } from "./header";
 import { PluginIcon } from "./icons";
@@ -20,6 +21,7 @@ export default definePlugin(() => {
   routerHook.addRoute(viewerRoute, () => <Viewer />, { exact: true });
   routerHook.addRoute(infoRoute, () => <InfoPage />, { exact: true });
   const stopWatching = watchScreenshots();
+  screenReady();
   return {
     name: "CaptureHDR",
     titleView: <TitleView />,
