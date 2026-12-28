@@ -111,17 +111,16 @@ body {
   color: var(--text);
 }
 
-/* The page that the plugin registers as a route, shown in place of the main Steam window. */
-/* The page a route opens (the info page) floats over the right side, so it is visible without scrolling. */
+/* A page that the plugin registers as a route takes the whole screen on the device. It is laid out here at the size
+ * Steam's screen has on the device, 1280 by 800, and scaled to the window (--fit, main.tsx). */
 .page-window {
   position: fixed;
-  top: 16px;
-  right: 16px;
-  bottom: 16px;
-  width: min(560px, calc(100vw - 360px));
-  min-width: 320px;
+  top: 50%;
+  left: 50%;
+  width: 1280px;
+  height: 834px; /* 34px: the preview's own bar */
   background: #0e141b;
-  box-shadow: 0 0 0 1px var(--track), 0 12px 40px rgba(0, 0, 0, 0.6);
+  box-shadow: 0 0 0 1px var(--track), 0 0 0 4000px rgba(0, 0, 0, 0.7);
   display: flex;
   flex-direction: column;
   z-index: 20;
@@ -183,8 +182,8 @@ body {
 .picker { position: fixed; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,0.6); }
 .picker > div { display: flex; flex-direction: column; gap: 6px; width: 420px; padding: 16px; background: #23262e; border-radius: 4px; }
 .picker button { padding: 8px 10px; text-align: left; border: 0; border-radius: 3px; background: #32363d; color: var(--text); font: inherit; cursor: pointer; }
-/* Mockup only: keeps the viewer's own fixed layer inside the page window. */
-.page-window { transform: translateZ(0); }
+/* The transform also keeps the viewer's own fixed layer inside the page window. */
+.page-window { transform: translate(-50%, -50%) scale(var(--fit, 1)); }
 /* Decky's back button: the same box as the header's icon buttons. */
 .qam-back { flex: none; width: 28px; height: 28px; margin-right: 8px; padding: 0; border: 0; border-radius: 2px; background: rgba(255, 255, 255, 0.15); color: #dcdedf; font-size: 16px; line-height: 28px; cursor: pointer; }
 .qam-title > div { flex: 1; }

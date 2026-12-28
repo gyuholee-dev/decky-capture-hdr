@@ -1,12 +1,12 @@
 import { Focusable, GamepadButton, Menu, MenuItem, showContextMenu } from "@decky/ui";
-import { ReactNode, useEffect, useRef, useState } from "react";
+import { MouseEvent, ReactNode, useEffect, useRef, useState } from "react";
 import { toaster } from "@decky/api";
 
 import { getImage, Shot } from "../api";
 import { useCursor } from "../cursor";
 import { takeAll } from "../edges";
 import { useHdr } from "../hdr-overlay";
-import { useHiddenSteamHeader, useSideMenu } from "../steam";
+import { useHiddenSteamHeader, useShoulderHintsFirst, useSideMenu } from "../steam";
 import { strings } from "../strings";
 
 const headerHeight = 40; // Steam's top bar
@@ -29,7 +29,8 @@ function Gone({ onGone, startOnLast }: { onGone(): void; startOnLast?: boolean }
   return <span ref={mark} style={{ display: "none" }} />;
 }
 
-// One screenshot over the whole screen with Steam's button hints laid over it, which Y takes away and brings back.
+// One screenshot over the whole screen with Steam's button hints laid over it, which Y takes away and brings back,
+// as a touch in the middle does; a touch at either side changes the picture.
 // An HDR picture is shown in HDR. A opens a submenu of actions, the shoulder buttons change the picture. While one of
 // Steam's menus is open, its top bar and button hints show with it.
 export function Original({ shots, index, onIndex, onClose, onDelete }: { shots: Shot[]; index: number; onIndex(index: number): void; onClose(): void; onDelete(shot: Shot, watch: () => ReactNode): void }) {
@@ -50,6 +51,7 @@ export function Original({ shots, index, onIndex, onClose, onDelete }: { shots: 
     setHeight(root.current?.ownerDocument.defaultView?.innerHeight || 639);
   }, []);
   const here = useCursor(true); // the cursor starts in the viewer
+  useShoulderHintsFirst(root, strings.previous, strings.next);
 
   const [hints, setHints] = useState(true); // Steam's button hints
   const [dialogs, setDialogs] = useState(0); // open submenus and dialogs
@@ -63,6 +65,15 @@ export function Original({ shots, index, onIndex, onClose, onDelete }: { shots: 
   const onButtonDown = (event: { detail: { button: number } }) => {
     if (event.detail.button === GamepadButton.BUMPER_LEFT) step(-1);
     if (event.detail.button === GamepadButton.BUMPER_RIGHT) step(1);
+  };
+  // A touch on the left or right quarter of the screen changes the picture; in between, it does what Y does.
+  const onTouch = (event: MouseEvent<HTMLDivElement>) => {
+    event.stopPropagation(); // not an A press
+    const box = event.currentTarget.getBoundingClientRect();
+    const at = (event.clientX - box.left) / box.width;
+    if (at < 0.25) step(-1);
+    else if (at > 0.75) step(1);
+    else toggle();
   };
   const watch = (startOnLast?: boolean) => {
     setDialogs((count) => count + 1);
@@ -88,12 +99,13 @@ export function Original({ shots, index, onIndex, onClose, onDelete }: { shots: 
         onOKActionDescription={strings.select}
         onCancel={onClose}
         onButtonDown={onButtonDown}
+        actionDescriptionMap={{ [GamepadButton.BUMPER_LEFT]: strings.previous, [GamepadButton.BUMPER_RIGHT]: strings.next }}
         onGamepadDirection={takeAll}
         onOptionsButton={toggle}
         onOptionsActionDescription={hints ? strings.hide : strings.show}
         style={{ position: "fixed", top: 0, left: 0, right: 0, bottom: 0, zIndex: under ? 100 : coverSteamBars, background: "#000" }}
       >
-        <div onClick={toggle} style={{ position: "absolute", inset: 0 }}>
+        <div onClick={onTouch} style={{ position: "absolute", inset: 0 }}>
           <img src={original.id === shot.id && original.url ? original.url : shot.url} style={{ width: "100%", height: "100%", objectFit: "contain", display: "block" }} />
         </div>
       </Focusable>

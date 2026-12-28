@@ -100,6 +100,7 @@ export const saveSettings = callable<[Settings], Settings>("save_settings");
 export const resetSettings = callable<[], Settings>("reset_settings");
 export const listShots = callable<[], Shot[]>("list_shots");
 export const capture = callable<[string], Captured | null>("capture");
+export const focusedApp = callable<[], number>("focused_app"); // the app on the screen, under any menus
 export const getImage = callable<[string], string>("get_image");
 // The numbers are the shares of the screen to leave see-through: top, bottom, right. Returns what went wrong, if anything.
 export const showHdr = callable<[string, number, number, number], string>("show_hdr");

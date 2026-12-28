@@ -1,7 +1,6 @@
 import { toaster } from "@decky/api";
-import { Router } from "@decky/ui";
 
-import { capture, Captured } from "./api";
+import { capture, Captured, focusedApp } from "./api";
 import { strings } from "./strings";
 
 // gamescope holds one screenshot request at a time, and a second one replaces it. Steam's own gets this long (three
@@ -16,12 +15,13 @@ export function watchScreenshots(): () => void {
   // The captures begun when Steam started its own, waiting for Steam to say that it has written that one.
   let early: { at: number; result: Promise<Captured | null> }[] = [];
 
-  const take = async (appId: number, delay: number): Promise<Captured | null> => {
+  // A screenshot is filed under the game on the screen, menus over it or not, and under "Steam" on Steam's own screens,
+  // a game running or not. Steam's own number does not tell these apart: with a menu open it is 7 over a game too.
+  const take = async (delay: number): Promise<Captured | null> => {
     recent = [...recent.filter((time) => Date.now() - time < 5000), Date.now()];
     if (recent.length > 5) return null;
-    const id = appId || Number(Router.MainRunningApp?.appid);
-    const game = steam.appStore?.GetAppOverviewByAppID(id)?.display_name ?? "Steam";
-    if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
+    const [id] = await Promise.all([focusedApp(), new Promise((resolve) => setTimeout(resolve, delay))]);
+    const game = steam.appStore?.GetAppOverviewByAppID(id)?.display_name ?? "Steam"; // Steam itself (769) has none
     return capture(game);
   };
 
@@ -33,14 +33,14 @@ export function watchScreenshots(): () => void {
   const registration = steam.SteamClient?.GameSessions?.RegisterForScreenshotNotification(async (notification: any) => {
     early = early.filter((entry) => Date.now() - entry.at < 15000); // Steam never wrote that one
     if (notification.strOperation === "started") {
-      early.push({ at: Date.now(), result: take(notification.unAppID, AFTER_STEAM_MS) });
+      early.push({ at: Date.now(), result: take(AFTER_STEAM_MS) });
       return;
     }
     if (notification.strOperation !== "written") return; // also reports deleted screenshots
     const begun = early.shift();
     let result = begun ? await begun.result : null;
     // No start was reported, or that capture failed (Steam's request can have replaced it): take it now.
-    if (!begun || result?.error) result = await take(notification.unAppID, 0);
+    if (!begun || result?.error) result = await take(0);
     if (result) report(result);
   });
   return () => registration?.unregister();

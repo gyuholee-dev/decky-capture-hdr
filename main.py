@@ -9,6 +9,7 @@ import decky
 # Backend modules live in py_modules/, which Decky adds to the import path.
 sys.path.insert(0, os.path.join(decky.DECKY_PLUGIN_DIR, "py_modules"))
 
+from capturehdr import xscreen  # noqa: E402
 from capturehdr.hdr_view import HdrView  # noqa: E402
 from capturehdr.settings import Store  # noqa: E402
 from capturehdr.shots import Shots  # noqa: E402
@@ -87,6 +88,14 @@ class Plugin:
         settings = self.settings.reset()
         await self._apply_hdr_mode(settings)
         return settings
+
+    async def focused_app(self):
+        """Asked as a screenshot is taken: it is filed under the app on the screen."""
+        try:
+            return await in_thread(xscreen.focused_app, self.runtime_dir)
+        except Exception:
+            decky.logger.exception("Reading the app on the screen failed")
+            return 0
 
     async def capture(self, game: str):
         """Called for each Steam screenshot, as Steam starts it. Says whether to notify, and what went wrong."""

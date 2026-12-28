@@ -1,6 +1,6 @@
 // Must be the first import: it fakes the Steam language setting before the plugin texts are resolved.
 import "./setup";
-import { useSyncExternalStore } from "react";
+import { CSSProperties, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 
 import plugin from "../src/index";
@@ -10,10 +10,18 @@ import backSvg from "@material-design-icons/svg/filled/arrow_back.svg";
 import "./preview.css";
 import "./mock_steam.css";
 
+// How much the 1280 by 834 page window is scaled to fit the browser window, with 16px around it.
+const fit = () => Math.min((window.innerWidth - 32) / 1280, (window.innerHeight - 32) / 834);
+const onResize = (changed: () => void) => {
+  window.addEventListener("resize", changed);
+  return () => window.removeEventListener("resize", changed);
+};
+
 // The panel in a column like Steam's quick access menu; a route covers the whole window, like a Steam page.
 function Preview() {
   const routePath = useSyncExternalStore(router.subscribe, router.currentPath);
   const RoutePage = useSyncExternalStore(router.subscribe, router.currentComponent);
+  const scale = useSyncExternalStore(onResize, fit);
   const language = (value: string) => {
     const url = new URL(window.location.href);
     if (value) url.searchParams.set("lang", value);
@@ -44,7 +52,7 @@ function Preview() {
         </label>
       </aside>
       {RoutePage && (
-        <div className="page-window">
+        <div className="page-window" style={{ "--fit": scale } as CSSProperties}>
           <div className="page-window-bar">
             <button type="button" onClick={router.back}>
               Back
