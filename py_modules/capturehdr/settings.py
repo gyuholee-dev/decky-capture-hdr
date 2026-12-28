@@ -1,7 +1,6 @@
 """The settings: defaults, loading and saving. The same shape as `Settings` in src/api.ts."""
 from __future__ import annotations
 
-import copy
 import json
 import os
 
@@ -83,7 +82,7 @@ class Store:
         return result
 
     def reset(self) -> dict:
-        return self.save(copy.deepcopy({}))
+        return self.save({})
 
 
 def write_json(path: str, value) -> None:

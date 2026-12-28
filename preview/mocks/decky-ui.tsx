@@ -257,7 +257,7 @@ export function ButtonItem({ children, label, description, disabled, onClick }: 
 }
 
 // A plain focus container; the preview does not model gamepad navigation.
-export function Focusable({ children, style, onCancel, onActivate, onClick, focusable }: { children?: ReactNode; style?: CSSProperties; onCancel?(): void; onActivate?(): void; onClick?(): void; noFocusRing?: boolean; focusable?: boolean; onButtonDown?(event: any): void; onOptionsButton?(): void; onOptionsActionDescription?: ReactNode; onSecondaryButton?(): void; onSecondaryActionDescription?: ReactNode; onOKActionDescription?: ReactNode }) {
+export function Focusable({ children, style, onCancel, onActivate, onClick, focusable }: { children?: ReactNode; style?: CSSProperties; onCancel?(): void; onActivate?(): void; onClick?(): void; noFocusRing?: boolean; focusable?: boolean; onButtonDown?(event: any): void; onOptionsButton?(): void; onOptionsActionDescription?: ReactNode; onOKActionDescription?: ReactNode }) {
   return (
     <div
       style={style}
@@ -389,10 +389,6 @@ export const Navigation = {
 };
 
 export const DialogBody = ({ children }: { children?: ReactNode }) => <div className="preview-dialog-body">{children}</div>;
-export const DialogControlsSection = ({ children }: { children?: ReactNode }) => <div className="preview-dialog-section">{children}</div>;
-export const DialogControlsSectionHeader = ({ children }: { children?: ReactNode }) => <div className="preview-dialog-header">{children}</div>;
-export const DialogBodyText = ({ children }: { children?: ReactNode }) => <div className="preview-dialog-text">{children}</div>;
-
 
 // --- scroll window pieces ------------------------------------------------------------------------
 
@@ -400,11 +396,6 @@ export const DialogBodyText = ({ children }: { children?: ReactNode }) => <div c
 export const scrollPanelClasses = { ScrollPanel: "mk-scroll-panel" };
 export const gamepadSliderClasses = { DescriptionValue: "mk-value", DescriptionValueText: "mk-value-text" };
 export const gamepadDialogClasses = { ModalPosition: "mk-modal-position", WithStandardPadding: "mk-standard-padding" };
-
-// Steam's ModalPosition fills the space it is given, which is what makes its scroll panel scroll.
-export function ModalPosition({ children }: { children?: ReactNode }) {
-  return <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column" }}>{children}</div>;
-}
 
 // Steam's scroll group: here simply a scrolling box.
 export const ScrollPanelGroup = forwardRef<HTMLDivElement, { children?: ReactNode; style?: CSSProperties }>(function ScrollPanelGroup({ children, style }, ref) {
@@ -469,7 +460,3 @@ export const ModalRoot = ({ children }: { children?: ReactNode; closeModal?(): v
 export const Menu = ({ children }: { label?: string; cancelText?: string; children?: ReactNode }) => <div className="preview-dialog-body">{children}</div>;
 export const MenuItem = ({ children, onSelected }: { children?: ReactNode; onSelected?(): void; selected?: boolean; tone?: string }) => <button onClick={() => onSelected?.()}>{children}</button>;
 export const showContextMenu = (menu: ReactElement) => showModal(menu);
-
-export const useQuickAccessVisible = () => true;
-
-export const staticClasses = { Title: "mk-title" };

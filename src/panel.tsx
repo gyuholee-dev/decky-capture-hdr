@@ -1,10 +1,9 @@
 import { ButtonItem, DropdownItem, Field, Navigation, PanelSection, PanelSectionRow, SliderField, ToggleField } from "@decky/ui";
 import { openFilePicker } from "@decky/api";
 import type { FileSelectionType } from "@decky/api";
-import { useEffect, useState } from "react";
 
-import { getSettings, Preset, PRESET_CUSTOM, PRESET_DEFAULTS, PRESET_JPG, PRESET_PNG, saveSettings, Settings } from "./api";
-import { GroupHeader, usePersistentOpen } from "./collapsible";
+import { Preset, PRESET_CUSTOM, PRESET_DEFAULTS, PRESET_JPG, PRESET_PNG, Settings } from "./api";
+import { CollapsibleSection } from "./collapsible-section";
 import { InfoIcon } from "./icons";
 import { infoRoute } from "./info-page";
 import { viewerRoute } from "./viewer";
@@ -12,92 +11,62 @@ import { KeepAll } from "./keep-all";
 import { ScrollPadding } from "./panel-style";
 import { ResetButton } from "./reset-button";
 import { strings } from "./strings";
+import { useSettings } from "./use-settings";
 
 interface GroupProps {
   settings: Settings;
   change(patch: Partial<Settings>): void;
 }
 
-// The values the user may change in the preset chosen above, in a section that is closed until the user opens it.
+// The values the user may change in the preset chosen above.
 function PresetGroup({ settings, change }: GroupProps) {
-  const [open, toggle] = usePersistentOpen("capturehdr.preset.open", true);
   const preset = settings.presets[settings.preset];
   const defaults = PRESET_DEFAULTS[settings.preset];
   const custom = settings.preset === PRESET_CUSTOM;
   const changePreset = (patch: Partial<Preset>) =>
     change({ presets: settings.presets.map((item, index) => (index === settings.preset ? { ...item, ...patch } : item)) });
+  const slider = (key: "size" | "compression" | "quality", label: string, description: string, min: number, max: number, step: number, suffix?: string) => (
+    <PanelSectionRow>
+      <SliderField
+        label={label}
+        description={<KeepAll>{description}</KeepAll>}
+        value={preset[key]}
+        resetValue={defaults[key]}
+        min={min}
+        max={max}
+        step={step}
+        showValue
+        valueSuffix={suffix}
+        onChange={(value) => changePreset({ [key]: value })}
+      />
+    </PanelSectionRow>
+  );
 
   return (
-    <>
-      <GroupHeader title={strings.presetGroup} open={open} disabled={false} onToggle={toggle} />
-      {open && (
-        <>
-          {custom && (
-            <PanelSectionRow>
-              <DropdownItem
-              layout="below"
-                label={strings.sdrFormat}
-                description={<KeepAll>{strings.sdrFormatDescription}</KeepAll>}
-                rgOptions={[{ data: "jpg", label: "JPG" }, { data: "png", label: "PNG" }]}
-                selectedOption={preset.sdrFormat}
-                onChange={(option) => changePreset({ sdrFormat: option.data })}
-              />
-            </PanelSectionRow>
-          )}
-          <PanelSectionRow>
-            <SliderField
-              label={strings.size}
-              description={<KeepAll>{strings.sizeDescription}</KeepAll>}
-              value={preset.size}
-              resetValue={defaults.size}
-              min={10}
-              max={100}
-              step={5}
-              showValue
-              valueSuffix="%"
-              onChange={(size) => changePreset({ size })}
-            />
-          </PanelSectionRow>
-          {/* PNG is lossless: its own option is the compression level. */}
-          {preset.sdrFormat === "png" && (
-            <PanelSectionRow>
-              <SliderField
-                label={strings.compression}
-                description={<KeepAll>{strings.compressionDescription}</KeepAll>}
-                value={preset.compression}
-                resetValue={defaults.compression}
-                min={0}
-                max={9}
-                step={1}
-                showValue
-                onChange={(compression) => changePreset({ compression })}
-              />
-            </PanelSectionRow>
-          )}
-          {/* Quality belongs to JPG. */}
-          {preset.sdrFormat === "jpg" && (
-            <PanelSectionRow>
-              <SliderField
-                label={strings.quality}
-                description={<KeepAll>{strings.qualityDescription}</KeepAll>}
-                value={preset.quality}
-                resetValue={defaults.quality}
-                min={10}
-                max={100}
-                step={5}
-                showValue
-                onChange={(quality) => changePreset({ quality })}
-              />
-            </PanelSectionRow>
-          )}
-          {custom && (
-            <PanelSectionRow>
-              <ToggleField label={strings.saveAvif} description={<KeepAll>{strings.saveAvifDescription}</KeepAll>} checked={preset.saveAvif} onChange={(saveAvif) => changePreset({ saveAvif })} />
-            </PanelSectionRow>
-          )}
-        </>
+    <CollapsibleSection storageKey="capturehdr.preset.open" title={strings.presetGroup}>
+      {custom && (
+        <PanelSectionRow>
+          <DropdownItem
+            layout="below"
+            label={strings.sdrFormat}
+            description={<KeepAll>{strings.sdrFormatDescription}</KeepAll>}
+            rgOptions={[{ data: "jpg", label: "JPG" }, { data: "png", label: "PNG" }]}
+            selectedOption={preset.sdrFormat}
+            onChange={(option) => changePreset({ sdrFormat: option.data })}
+          />
+        </PanelSectionRow>
       )}
-    </>
+      {slider("size", strings.size, strings.sizeDescription, 10, 100, 5, "%")}
+      {/* PNG is lossless: its own option is the compression level. */}
+      {preset.sdrFormat === "png" && slider("compression", strings.compression, strings.compressionDescription, 0, 9, 1)}
+      {/* Quality belongs to JPG. */}
+      {preset.sdrFormat === "jpg" && slider("quality", strings.quality, strings.qualityDescription, 10, 100, 5)}
+      {custom && (
+        <PanelSectionRow>
+          <ToggleField label={strings.saveAvif} description={<KeepAll>{strings.saveAvifDescription}</KeepAll>} checked={preset.saveAvif} onChange={(saveAvif) => changePreset({ saveAvif })} />
+        </PanelSectionRow>
+      )}
+    </CollapsibleSection>
   );
 }
 
@@ -136,18 +105,8 @@ function Footer({ onReset }: { onReset(settings: Settings): void }) {
 }
 
 export function Panel() {
-  const [settings, setSettings] = useState<Settings | null>(null);
-  useEffect(() => {
-    getSettings().then(setSettings);
-  }, []);
-
+  const [settings, change, setSettings] = useSettings();
   if (!settings) return <PanelSection>{strings.loading}</PanelSection>;
-
-  const change = (patch: Partial<Settings>) => {
-    const next = { ...settings, ...patch };
-    setSettings(next);
-    saveSettings(next);
-  };
 
   // FileSelectionType is a const enum: it has no value at run time, so its number is written here.
   const folderOnly = 1 as FileSelectionType;
@@ -187,7 +146,7 @@ export function Panel() {
         </PanelSectionRow>
         <PanelSectionRow>
           <DropdownItem
-              layout="below"
+            layout="below"
             label={strings.preset}
             rgOptions={[
               { data: PRESET_JPG, label: strings.presetJpg },

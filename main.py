@@ -52,6 +52,7 @@ class Plugin:
         try:
             if not await in_thread(self.hdr_view.ready):
                 return
+            self.hdr_view.viewing = False  # a page just loaded has no viewer open
             await in_thread(self.hdr_view.hide)  # HDR output left forced by a backend that ended badly
         except Exception:
             decky.logger.exception("Preparing the screen for HDR failed")
@@ -100,9 +101,9 @@ class Plugin:
     async def list_shots(self):
         return await in_thread(self.shots.list)
 
-    async def view_hdr(self, open: bool):
+    async def view_hdr(self, viewing: bool):
         """The viewer was opened or left: the screen is in HDR mode while it is open."""
-        self.hdr_view.viewing = open  # set here, in the order of the calls; the threads may run in any order
+        self.hdr_view.viewing = viewing  # set here, in the order of the calls; the threads may run in any order
         try:
             await in_thread(self.hdr_view.follow_viewer)
         except Exception:

@@ -101,7 +101,8 @@ export const resetSettings = callable<[], Settings>("reset_settings");
 export const listShots = callable<[], Shot[]>("list_shots");
 export const capture = callable<[string], Captured | null>("capture");
 export const getImage = callable<[string], string>("get_image");
-export const showHdr = callable<[string, number, number, number], string>("show_hdr"); // holes: top, bottom, right // returns what went wrong, or nothing
+// The numbers are the shares of the screen to leave see-through: top, bottom, right. Returns what went wrong, if anything.
+export const showHdr = callable<[string, number, number, number], string>("show_hdr");
 export const prepareHdr = callable<[string], void>("prepare_hdr"); // converts ahead, for a quick showHdr
 export const screenReady = callable<[], void>("screen_ready");
 export const hideHdr = callable<[], void>("hide_hdr");

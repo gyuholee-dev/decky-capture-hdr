@@ -1,0 +1,102 @@
+import { Focusable, GamepadButton, Menu, MenuItem, showContextMenu } from "@decky/ui";
+import { ReactNode, useEffect, useRef, useState } from "react";
+import { toaster } from "@decky/api";
+
+import { getImage, Shot } from "../api";
+import { useCursor } from "../cursor";
+import { takeAll } from "../edges";
+import { useHdr } from "../hdr-overlay";
+import { useHiddenSteamHeader, useSideMenu } from "../steam";
+import { strings } from "../strings";
+
+const headerHeight = 40; // Steam's top bar
+const footerHeight = 42; // Steam's button hints, at the bottom
+const coverSteamBars = 7001; // the button hints are at 7000
+
+// Tells when what holds it (a submenu, a dialog) is gone. In a submenu it also puts the cursor on the last entry,
+// Steam's Cancel, so that pressing A twice never reaches delete.
+function Gone({ onGone, startOnLast }: { onGone(): void; startOnLast?: boolean }) {
+  const mark = useRef<HTMLSpanElement>(null);
+  useEffect(() => () => onGone(), []);
+  useEffect(() => {
+    if (!startOnLast) return;
+    const timer = setTimeout(() => {
+      const entries = mark.current?.parentElement?.querySelectorAll<HTMLElement>("[tabindex]");
+      entries?.[entries.length - 1]?.focus();
+    }, 100);
+    return () => clearTimeout(timer);
+  }, []);
+  return <span ref={mark} style={{ display: "none" }} />;
+}
+
+// One screenshot over the whole screen with Steam's button hints laid over it, which Y takes away and brings back.
+// An HDR picture is shown in HDR. A opens a submenu of actions, the shoulder buttons change the picture. While one of
+// Steam's menus is open, its top bar and button hints show with it.
+export function Original({ shots, index, onIndex, onClose, onDelete }: { shots: Shot[]; index: number; onIndex(index: number): void; onClose(): void; onDelete(shot: Shot, watch: () => ReactNode): void }) {
+  const shot = shots[index];
+  // The list carries thumbnails; the original is read when it is shown.
+  const [original, setOriginal] = useState({ id: "", url: "" });
+  useEffect(() => {
+    let current = true; // a late answer for a picture already left is dropped
+    getImage(shot.id).then((url) => current && setOriginal({ id: shot.id, url }));
+    return () => {
+      current = false;
+    };
+  }, [shot.id]);
+
+  const root = useRef<HTMLDivElement>(null);
+  const [height, setHeight] = useState(639);
+  useEffect(() => {
+    setHeight(root.current?.ownerDocument.defaultView?.innerHeight || 639);
+  }, []);
+  const here = useCursor(true); // the cursor starts in the viewer
+
+  const [hints, setHints] = useState(true); // Steam's button hints
+  const [dialogs, setDialogs] = useState(0); // open submenus and dialogs
+  const menu = useSideMenu();
+  useHiddenSteamHeader(menu === 0);
+  const bars = { top: menu ? headerHeight / height : 0, bottom: hints || menu ? footerHeight / height : 0 };
+  useHdr(shot, menu, dialogs > 0, bars, (error) => toaster.toast({ title: strings.hdrFailed, body: error }));
+  const toggle = () => setHints(!hints);
+
+  const step = (by: number) => onIndex((index + by + shots.length) % shots.length); // past either end, round to the other
+  const onButtonDown = (event: { detail: { button: number } }) => {
+    if (event.detail.button === GamepadButton.BUMPER_LEFT) step(-1);
+    if (event.detail.button === GamepadButton.BUMPER_RIGHT) step(1);
+  };
+  const watch = (startOnLast?: boolean) => {
+    setDialogs((count) => count + 1);
+    return <Gone startOnLast={startOnLast} onGone={() => setDialogs((count) => count - 1)} />;
+  };
+  const openSubmenu = () => {
+    const gone = watch(true);
+    showContextMenu(
+      <Menu label={shot.game} cancelText={strings.cancel}>
+        {gone}
+        <MenuItem tone="destructive" onSelected={() => onDelete(shot, watch)}>{strings.remove}</MenuItem>
+      </Menu>,
+    );
+  };
+  // Steam's bars, menus and dialogs are drawn under 7001.
+  const under = hints || dialogs > 0 || menu > 0;
+
+  return (
+    <div ref={root}>
+      <Focusable
+        {...here}
+        onActivate={openSubmenu}
+        onOKActionDescription={strings.select}
+        onCancel={onClose}
+        onButtonDown={onButtonDown}
+        onGamepadDirection={takeAll}
+        onOptionsButton={toggle}
+        onOptionsActionDescription={hints ? strings.hide : strings.show}
+        style={{ position: "fixed", top: 0, left: 0, right: 0, bottom: 0, zIndex: under ? 100 : coverSteamBars, background: "#000" }}
+      >
+        <div onClick={toggle} style={{ position: "absolute", inset: 0 }}>
+          <img src={original.id === shot.id && original.url ? original.url : shot.url} style={{ width: "100%", height: "100%", objectFit: "contain", display: "block" }} />
+        </div>
+      </Focusable>
+    </div>
+  );
+}

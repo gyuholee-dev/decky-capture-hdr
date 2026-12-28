@@ -6,7 +6,7 @@ import os
 import struct
 import subprocess
 import zlib
-from typing import Dict, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Sequence, Tuple
 from xml.sax.saxutils import escape
 
 TIMEOUT = 120
@@ -33,8 +33,25 @@ def run(command: List[str], stdin: Optional[bytes] = None, env: Optional[Dict[st
     return done.stdout
 
 
-def ffmpeg(source: str, *arguments: str) -> bytes:
-    return run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", source, *arguments])
+def ffmpeg(source: str, *arguments: str, input_format: Sequence[str] = ()) -> bytes:
+    return run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", *input_format, "-i", source, *arguments])
+
+
+def save_picture(source: str, out: str, *arguments: str, input_format: Sequence[str] = ()) -> None:
+    """ffmpeg making one picture file."""
+    ffmpeg(source, *arguments, "-frames:v", "1", "-update", "1", out, input_format=input_format)
+
+
+def decode_avif(source: str, out: str, depth: int) -> None:
+    """An AVIF file as a PNG. A 16 bit one is only read again, so it is not compressed."""
+    run(["avifdec", "-d", str(depth), *(["--png-compress", "0"] if depth == 16 else []), source, out])
+
+
+def rewrite(path: str, change: Callable[[bytes], bytes]) -> None:
+    with open(path, "rb") as handle:
+        data = handle.read()
+    with open(path, "wb") as handle:
+        handle.write(change(data))
 
 
 def png_size(path: str) -> Tuple[int, int]:
@@ -42,23 +59,43 @@ def png_size(path: str) -> Tuple[int, int]:
         return struct.unpack(">II", handle.read(24)[16:24])
 
 
-def scaled(width: int, height: int, percent: int) -> Tuple[int, int]:
-    return max(2, round(width * percent / 200) * 2), max(2, round(height * percent / 200) * 2)
+def png_chunk(name: bytes, body: bytes) -> bytes:
+    return struct.pack(">I", len(body)) + name + body + struct.pack(">I", zlib.crc32(name + body))
 
 
-def _scale(size: Tuple[int, int], original: Tuple[int, int], method: str) -> List[str]:
+def png_text(fields: Dict[str, str]) -> bytes:
+    """The chunks that hold text fields."""
+    return b"".join(png_chunk(b"iTXt", key.encode() + b"\0\0\0\0\0" + value.encode()) for key, value in fields.items())
+
+
+def target_size(original: Tuple[int, int], percent: int) -> Tuple[int, int]:
+    """The size a picture is saved in: as it is, or scaled down to even sides."""
+    if percent >= 100:
+        return original
+    return max(2, round(original[0] * percent / 200) * 2), max(2, round(original[1] * percent / 200) * 2)
+
+
+def scale_filters(size: Tuple[int, int], original: Tuple[int, int], method: str) -> List[str]:
+    """ffmpeg's filter from one size to the other, if they differ."""
     return [] if size == original else ["scale=%d:%d:flags=%s" % (size[0], size[1], method)]
+
+
+def png_encoding(preset: dict, options: dict) -> List[str]:
+    """ffmpeg's arguments for how a PNG is compressed."""
+    arguments = ["-pred", "mixed" if options["pngFilter"] == "adaptive" else options["pngFilter"]]
+    arguments += ["-compression_level", str(preset["compression"])]
+    return arguments + (["-flags", "+ildct"] if options["pngInterlace"] else [])
 
 
 def to_sdr(source: str, wide: str, out: str, tone_mapper: str) -> None:
     """An 8 bit sRGB PNG of a capture. An HDR one is read from `wide`, its PQ PNG with its light level (hdr.decode)."""
     if not wide:
-        run(["avifdec", "-d", "8", source, out])
+        decode_avif(source, out, 8)
         return
     mapping = "libplacebo=tonemapping=%s:peak_detect=0:colorspace=gbr:color_primaries=bt709" % tone_mapper
     mapping += ":color_trc=iec61966-2-1:range=pc:format=rgb24"
     try:
-        ffmpeg(wide, "-vf", mapping, "-frames:v", "1", "-update", "1", out)
+        save_picture(wide, out, "-vf", mapping)
         return
     except RuntimeError:
         logging.getLogger(__name__).warning("libplacebo failed, clipping at %d nits", SDR_WHITE, exc_info=True)
@@ -66,13 +103,13 @@ def to_sdr(source: str, wide: str, out: str, tone_mapper: str) -> None:
         "zscale=tin=smpte2084:pin=bt2020:min=gbr:rin=full:t=linear:npl=%d,format=gbrpf32le,"
         "zscale=p=bt709,tonemap=clip:desat=0,zscale=t=iec61966-2-1:m=gbr:r=pc,format=rgb24" % SDR_WHITE
     )
-    ffmpeg(wide, "-vf", chain, "-frames:v", "1", "-update", "1", out)
+    save_picture(wide, out, "-vf", chain)
 
 
 def to_jpg(source: str, out: str, preset: dict, options: dict, comment: str) -> Tuple[int, int]:
     original = png_size(source)
-    size = scaled(*original, preset["size"]) if preset["size"] < 100 else original
-    filters = _scale(size, original, options["resize"])
+    size = target_size(original, preset["size"])
+    filters = scale_filters(size, original, options["resize"])
     ppm = ffmpeg(source, *(["-vf", ",".join(filters)] if filters else []), "-pix_fmt", "rgb24", "-f", "image2pipe", "-c:v", "ppm", "-")
     sample = {"444": "1x1", "422": "2x1", "420": "2x2"}[options["jpgSubsampling"]]
     command = ["cjpeg", "-quality", str(preset["quality"]), "-sample", sample]
@@ -87,37 +124,21 @@ def to_jpg(source: str, out: str, preset: dict, options: dict, comment: str) -> 
     return size
 
 
-def _png_text(data: bytes, fields: Dict[str, str]) -> bytes:
-    chunks = b""
-    for key, value in fields.items():
-        body = b"iTXt" + key.encode() + b"\0\0\0\0\0" + value.encode()
-        chunks += struct.pack(">I", len(body) - 4) + body + struct.pack(">I", zlib.crc32(body))
-    after_header = 8 + 25  # signature and IHDR
-    return data[:after_header] + chunks + data[after_header:]
-
-
 def to_png(source: str, out: str, preset: dict, options: dict, fields: Dict[str, str]) -> Tuple[int, int]:
     original = png_size(source)
-    size = scaled(*original, preset["size"]) if preset["size"] < 100 else original
-    filters = _scale(size, original, options["resize"])
-    arguments: List[str] = []
+    size = target_size(original, preset["size"])
+    filters = scale_filters(size, original, options["resize"])
     if options["pngColors"]:
         chain = ",".join(filters + ["split[a][b]"])
         filters = [chain + ";[a]palettegen=max_colors=%d:reserve_transparent=0[p];[b][p]paletteuse" % options["pngColors"]]
-        arguments += ["-pix_fmt", "pal8"]
+        pixels = "pal8"
     else:
-        arguments += ["-pix_fmt", "rgb48be" if options["pngDepth"] == 16 else "rgb24"]
-    if filters:
-        arguments += ["-vf", filters[0] if options["pngColors"] else ",".join(filters)]
-    arguments += ["-pred", "mixed" if options["pngFilter"] == "adaptive" else options["pngFilter"]]
-    arguments += ["-compression_level", str(preset["compression"])]
-    arguments += ["-flags", "+ildct"] if options["pngInterlace"] else []
-    ffmpeg(source, *arguments, "-frames:v", "1", "-update", "1", out)
+        pixels = "rgb48be" if options["pngDepth"] == 16 else "rgb24"
+    arguments = ["-pix_fmt", pixels, *(["-vf", ",".join(filters)] if filters else []), *png_encoding(preset, options)]
+    save_picture(source, out, *arguments)
     if fields:
-        with open(out, "rb") as handle:
-            data = handle.read()
-        with open(out, "wb") as handle:
-            handle.write(_png_text(data, fields))
+        after_header = 8 + 25  # signature and IHDR
+        rewrite(out, lambda data: data[:after_header] + png_text(fields) + data[after_header:])
     return size
 
 
@@ -139,11 +160,10 @@ def to_avif(
     """From a 16 bit PNG of the capture. Returns width, height and whether the picture is HDR."""
     hdr = transfer == PQ
     original = png_size(decoded)
-    size = original
-    if preset["size"] < 100:
-        size = scaled(*original, preset["size"])
+    size = target_size(original, preset["size"])
+    if size != original:
         resized = os.path.join(work, "resized.png")
-        ffmpeg(decoded, "-vf", _scale(size, original, options["resize"])[0], "-pix_fmt", "rgb48be", "-frames:v", "1", "-update", "1", resized)
+        save_picture(decoded, resized, "-vf", scale_filters(size, original, options["resize"])[0], "-pix_fmt", "rgb48be")
         decoded = resized
     command = ["avifenc", "-s", str(options["avifSpeed"]), "-d", str(options["avifDepth"])]
     if options["avifLossless"]:
@@ -167,4 +187,4 @@ def to_avif(
 
 
 def thumbnail(source: str, out: str) -> None:
-    ffmpeg(source, "-vf", "scale=480:-2:flags=lanczos", "-q:v", "5", "-frames:v", "1", "-update", "1", out)
+    save_picture(source, out, "-vf", "scale=480:-2:flags=lanczos", "-q:v", "5")

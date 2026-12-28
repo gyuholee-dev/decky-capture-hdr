@@ -96,7 +96,9 @@ class _Written:
         libc = ctypes.CDLL(None, use_errno=True)
         self.fd = libc.inotify_init1(os.O_CLOEXEC)
         if self.fd < 0 or libc.inotify_add_watch(self.fd, os.fsencode(self.folder), _IN_CLOSE_WRITE | _IN_MOVED_TO) < 0:
-            raise CaptureError("cannot watch %s: %s" % (self.folder, os.strerror(ctypes.get_errno())))
+            error = os.strerror(ctypes.get_errno())
+            self.__exit__()
+            raise CaptureError("cannot watch %s: %s" % (self.folder, error))
         return self
 
     def __exit__(self, *_error):

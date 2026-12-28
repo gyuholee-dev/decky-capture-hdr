@@ -4,8 +4,9 @@ Steam's own pages are SDR, so an HDR screenshot needs a window of its own: an X1
 swapchain (through gamescope's WSI layer), marked as an external overlay so gamescope draws it above Steam. The
 window takes no input; whoever starts it keeps handling the buttons.
 
-Run as a program with the system's python3. It first answers "ready WIDTH HEIGHT" with the screen's size, then reads "TOP BOTTOM RIGHT PATH" lines: the shares of the screen to leave see-through and the path of a raw picture (WIDTH x HEIGHT pixels, ffmpeg's x2bgr10le with PQ BT.2020 values) from each
-such line, shows it and answers "shown". The line "blank" empties the window, which then waits out of sight (it is
+Run as a program with the system's python3. It first answers "ready WIDTH HEIGHT" with the screen's size, then reads "TOP BOTTOM RIGHT PATH"
+lines: the shares of the screen to leave see-through and the path of a raw picture (WIDTH x HEIGHT pixels, ffmpeg's
+x2bgr10le with PQ BT.2020 values). It shows the picture of each such line and answers "shown". The line "blank" empties the window, which then waits out of sight (it is
 fully transparent until the first picture too). It ends when standard input closes.
 """
 from __future__ import annotations
@@ -62,54 +63,63 @@ SubmitInfo = info("SubmitInfo", 4, ("waitCount", u32), ("waits", ptr), ("stages"
 PresentInfo = info("PresentInfo", 1000001001, ("waitCount", u32), ("waits", ptr), ("swapchainCount", u32), ("swapchains", POINTER(u64)), ("indices", POINTER(u32)), ("results", ptr))
 
 
-def open_window():
+CARDINAL = 6  # an X atom that is always the same
+
+
+def open_display():
+    """libX11 and a connection to the display."""
     x = ctypes.CDLL("libX11.so.6")
     x.XOpenDisplay.restype = ptr
-    x.XDefaultRootWindow.argtypes = [ptr]
-    x.XDefaultRootWindow.restype = c_ulong
-    x.XCreateSimpleWindow.restype = c_ulong
-    x.XCreateSimpleWindow.argtypes = [ptr, c_ulong, c_int, c_int, u32, u32, u32, c_ulong, c_ulong]
-    x.XInternAtom.restype = c_ulong
-    x.XInternAtom.argtypes = [ptr, c_char_p, c_int]
-    x.XChangeProperty.argtypes = [ptr, c_ulong, c_ulong, c_ulong, c_int, c_int, ptr, c_int]
-    x.XStoreName.argtypes = [ptr, c_ulong, c_char_p]
-    x.XMapWindow.argtypes = [ptr, c_ulong]
-    x.XSync.argtypes = [ptr, c_int]
+    x.XDisplayWidth.argtypes = x.XDisplayHeight.argtypes = [ptr, c_int]
     display = x.XOpenDisplay(None)
     if not display:
         raise RuntimeError("cannot open the X display")
-    x.XDisplayWidth.argtypes = x.XDisplayHeight.argtypes = [ptr, c_int]
-    width, height = x.XDisplayWidth(display, 0), x.XDisplayHeight(display, 0)
-    window = x.XCreateSimpleWindow(display, x.XDefaultRootWindow(display), 0, 0, width, height, 0, 0, 0)
-    x.XStoreName(display, window, b"CaptureHDR HDR")
-    one = c_long(1)
-    atom = x.XInternAtom(display, b"GAMESCOPE_EXTERNAL_OVERLAY", 0)
-    x.XChangeProperty(display, window, atom, 6, 32, 0, byref(one), 1)  # 6: CARDINAL
-    # WM_HINTS with InputHint set and input false: the window never takes the keyboard focus.
-    hints = (c_long * 9)(1, 0, 0, 0, 0, 0, 0, 0, 0)
-    hints_atom = x.XInternAtom(display, b"WM_HINTS", 0)
-    x.XChangeProperty(display, window, hints_atom, hints_atom, 32, 0, byref(hints), 9)
-    set_opacity(x, display, window, False)
-    x.XMapWindow(display, window)
-    x.XSync(display, 0)
-    return x, display, window, width, height
+    return x, display
 
 
-def set_opacity(x, display, window, visible: bool) -> None:
-    """A window gamescope sees as fully transparent is not painted, and leaves the external overlay's place to
-    others (Steam's performance overlay)."""
-    value = c_long(0xFFFFFFFF if visible else 0)
-    atom = x.XInternAtom(display, b"_NET_WM_WINDOW_OPACITY", 0)
-    x.XChangeProperty(display, window, atom, 6, 32, 0, byref(value), 1)
-    x.XSync(display, 0)
+class Window:
+    """The X11 window: as large as the screen, above Steam, without input, out of sight at first."""
+
+    def __init__(self):
+        self.x, self.display = x, display = open_display()
+        x.XDefaultRootWindow.argtypes = [ptr]
+        x.XDefaultRootWindow.restype = c_ulong
+        x.XCreateSimpleWindow.restype = c_ulong
+        x.XCreateSimpleWindow.argtypes = [ptr, c_ulong, c_int, c_int, u32, u32, u32, c_ulong, c_ulong]
+        x.XInternAtom.restype = c_ulong
+        x.XInternAtom.argtypes = [ptr, c_char_p, c_int]
+        x.XChangeProperty.argtypes = [ptr, c_ulong, c_ulong, c_ulong, c_int, c_int, ptr, c_int]
+        x.XStoreName.argtypes = [ptr, c_ulong, c_char_p]
+        x.XMapWindow.argtypes = [ptr, c_ulong]
+        x.XSync.argtypes = [ptr, c_int]
+        self.width, self.height = x.XDisplayWidth(display, 0), x.XDisplayHeight(display, 0)
+        self.id = x.XCreateSimpleWindow(display, x.XDefaultRootWindow(display), 0, 0, self.width, self.height, 0, 0, 0)
+        x.XStoreName(display, self.id, b"CaptureHDR HDR")
+        self._property(b"GAMESCOPE_EXTERNAL_OVERLAY", [1])
+        # WM_HINTS with InputHint set and input false: the window never takes the keyboard focus.
+        self._property(b"WM_HINTS", [1, 0, 0, 0, 0, 0, 0, 0, 0], kind=b"WM_HINTS")
+        self.visible(False)
+        x.XMapWindow(display, self.id)
+        x.XSync(display, 0)
+
+    def _property(self, name: bytes, values: list, kind: bytes = b"") -> None:
+        atom = self.x.XInternAtom(self.display, name, 0)
+        type_atom = self.x.XInternAtom(self.display, kind, 0) if kind else CARDINAL
+        data = (c_long * len(values))(*values)
+        self.x.XChangeProperty(self.display, self.id, atom, type_atom, 32, 0, byref(data), len(values))
+
+    def visible(self, value: bool) -> None:
+        """A window gamescope sees as fully transparent is not painted, and leaves the external overlay's place to
+        others (Steam's performance overlay)."""
+        self._property(b"_NET_WM_WINDOW_OPACITY", [0xFFFFFFFF if value else 0])
+        self.x.XSync(self.display, 0)
 
 
 class Screen:
     def __init__(self):
         self.vk = vk = ctypes.CDLL("libvulkan.so.1")
-        x, display, window, width, height = open_window()
-        self.width, self.height = width, height
-        self.x, self.display, self.window = x, display, window
+        self.window = Window()
+        self.width, self.height = width, height = self.window.width, self.window.height
 
         extensions = (c_char_p * 3)(b"VK_KHR_surface", b"VK_KHR_xlib_surface", b"VK_EXT_swapchain_colorspace")
         application = ApplicationInfo(name=b"CaptureHDR", apiVersion=1 << 22 | 1 << 12)
@@ -117,7 +127,7 @@ class Screen:
         count, devices = u32(8), (ptr * 8)()
         self.call("vkEnumeratePhysicalDevices", instance, byref(count), devices)
         physical = ptr(devices[0])
-        surface = self.create("vkCreateXlibSurfaceKHR", SurfaceInfo(display=display, window=window), u64, instance)
+        surface = self.create("vkCreateXlibSurfaceKHR", SurfaceInfo(display=self.window.display, window=self.window.id), u64, instance)
 
         supported = u32()
         self.call("vkGetPhysicalDeviceSurfaceSupportKHR", physical, u32(0), surface, byref(supported))
@@ -188,9 +198,6 @@ class Screen:
         )
         self.vk.vkCmdPipelineBarrier(self.command, u32(source), u32(destination), u32(0), u32(0), None, u32(0), None, u32(1), byref(change))
 
-    def visible(self, value: bool) -> None:
-        set_opacity(self.x, self.display, self.window, value)
-
     def show(self, raw: bytes) -> None:
         if len(raw) != self.size:
             raise RuntimeError("the picture has the wrong size")
@@ -230,26 +237,21 @@ def see_through(data: bytes, width: int, height: int, top: float, bottom: float,
 
 def main() -> None:
     if sys.argv[1:] == ["size"]:  # the screen's size alone, without opening a window
-        x = ctypes.CDLL("libX11.so.6")
-        x.XOpenDisplay.restype = ptr
-        x.XDisplayWidth.argtypes = x.XDisplayHeight.argtypes = [ptr, c_int]
-        display = x.XOpenDisplay(None)
-        if not display:
-            raise RuntimeError("cannot open the X display")
+        x, display = open_display()
         print(x.XDisplayWidth(display, 0), x.XDisplayHeight(display, 0))
         return
     screen = Screen()
     print("ready %d %d" % (screen.width, screen.height), flush=True)
     for line in sys.stdin:
         if line.rstrip("\n") == "blank":
-            screen.visible(True)  # the empty frame has to reach the screen before the window is put away
+            screen.window.visible(True)  # the empty frame has to reach the screen before the window is put away
             screen.show(bytes(screen.size))
-            screen.visible(False)
+            screen.window.visible(False)
         else:
             top, bottom, right, path = line.rstrip("\n").split(" ", 3)
             with open(path, "rb") as handle:
                 data = handle.read()
-            screen.visible(True)
+            screen.window.visible(True)
             screen.show(see_through(data, screen.width, screen.height, float(top), float(bottom), float(right)))
         print("shown", flush=True)
 

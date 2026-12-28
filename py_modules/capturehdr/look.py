@@ -10,17 +10,15 @@ from __future__ import annotations
 import os
 import re
 
-from . import convert
+from .xscreen import xprop
 
 ATOM = "GAMESCOPE_COLOR_LOOK_PQ"
 
 
 def current(runtime_dir: str) -> str:
     """The table in use, or an empty string."""
-    env = convert.environment()
-    env.update(DISPLAY=":0", XDG_RUNTIME_DIR=runtime_dir, LC_ALL="C")
     try:
-        output = convert.run(["xprop", "-root", ATOM], env=env).decode(errors="replace")
+        output = xprop(runtime_dir, ATOM)
     except (OSError, RuntimeError):
         return ""
     found = re.search(r'=\s*"(.+)"', output)

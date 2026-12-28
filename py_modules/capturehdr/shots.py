@@ -7,7 +7,7 @@ import os
 import shutil
 import threading
 import uuid
-from typing import List
+from typing import List, Optional
 
 from .settings import write_json
 
@@ -43,15 +43,21 @@ class Shots:
         os.makedirs(self.thumbnails, exist_ok=True)
         return uuid.uuid4().hex
 
+    def _hdr_copy(self, identifier: str) -> str:
+        return os.path.join(self.hdr, identifier + ".avif")
+
     def keep_hdr(self, identifier: str, source: str) -> str:
         """Keeps the HDR capture behind an SDR file, for the viewer."""
         os.makedirs(self.hdr, exist_ok=True)
-        path = os.path.join(self.hdr, identifier + ".avif")
+        path = self._hdr_copy(identifier)
         shutil.copyfile(source, path)
         return path
 
+    def _find(self, identifier: str) -> Optional[dict]:
+        return next((entry for entry in self._load() if entry["id"] == identifier), None)
+
     def hdr_source(self, identifier: str) -> str:
-        entry = next((item for item in self._load() if item["id"] == identifier), None)
+        entry = self._find(identifier)
         path = entry.get("hdrPath", "") if entry else ""
         return path if os.path.isfile(path) else ""
 
@@ -71,7 +77,7 @@ class Shots:
         return result
 
     def image(self, identifier: str) -> str:
-        entry = next((item for item in self._load() if item["id"] == identifier), None)
+        entry = self._find(identifier)
         return data_url(entry["path"], entry["format"]) if entry else ""
 
     def delete(self, identifier: str) -> None:
@@ -79,8 +85,7 @@ class Shots:
             entries = self._load()
             for entry in entries:
                 if entry["id"] == identifier:
-                    kept = os.path.join(self.hdr, identifier + ".avif")
-                    for path in (entry["path"], self.thumbnail_path(identifier), kept):
+                    for path in (entry["path"], self.thumbnail_path(identifier), self._hdr_copy(identifier)):
                         if os.path.isfile(path):
                             os.remove(path)
-            write_json(self.index, [item for item in entries if item["id"] != identifier])
+            write_json(self.index, [entry for entry in entries if entry["id"] != identifier])

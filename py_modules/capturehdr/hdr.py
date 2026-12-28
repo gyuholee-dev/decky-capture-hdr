@@ -9,7 +9,6 @@ import array
 import os
 import shutil
 import struct
-import zlib
 from typing import Dict, Tuple
 
 from . import convert, icc
@@ -40,12 +39,9 @@ def decode(source: str, table: str, wide: str, work: str) -> Tuple[int, int]:
         rounded = "round(val*1023/65535)*65535/1023"
         chain += ",lut3d=file='%s':interp=tetrahedral,format=gbrp16le" % cube
         chain += ",lutrgb=r='%s':g='%s':b='%s',format=rgb48be" % (rounded, rounded, rounded)
-    convert.ffmpeg(source, "-vf", chain, "-frames:v", "1", "-compression_level", "0", "-update", "1", wide)
+    convert.save_picture(source, wide, "-vf", chain, "-compression_level", "0")
     light = measure(wide)
-    with open(wide, "rb") as handle:
-        data = handle.read()
-    with open(wide, "wb") as handle:
-        handle.write(_tagged(data, light, {}))
+    convert.rewrite(wide, lambda data: _tagged(data, light, {}))
     return light
 
 
@@ -66,14 +62,10 @@ def measure(source: str) -> Tuple[int, int]:
     return max(1, round(max(values) * nits)), max(1, round(sum(values) / len(values) * nits))
 
 
-def _chunk(name: bytes, body: bytes) -> bytes:
-    return struct.pack(">I", len(body)) + name + body + struct.pack(">I", zlib.crc32(name + body))
-
-
 def _tagged(data: bytes, light: Tuple[int, int], fields: Dict[str, str]) -> bytes:
     """The PNG marked as PQ BT.2020, with its light level and the text fields."""
-    added = _chunk(b"cICP", bytes([9, 16, 0, 1])) + _chunk(b"cLLI", struct.pack(">II", light[0] * 10000, light[1] * 10000))
-    added += b"".join(_chunk(b"iTXt", key.encode() + b"\0\0\0\0\0" + value.encode()) for key, value in fields.items())
+    added = convert.png_chunk(b"cICP", bytes([9, 16, 0, 1]))
+    added += convert.png_chunk(b"cLLI", struct.pack(">II", light[0] * 10000, light[1] * 10000)) + convert.png_text(fields)
     out, at = bytearray(data[:8]), 8  # a picture has thousands of chunks
     while at < len(data):
         end = at + 12 + struct.unpack_from(">I", data, at)[0]
@@ -87,17 +79,11 @@ def _tagged(data: bytes, light: Tuple[int, int], fields: Dict[str, str]) -> byte
 def to_png(wide: str, out: str, preset: dict, options: dict, light: Tuple[int, int], fields: Dict[str, str]) -> Tuple[int, int]:
     """A 16 bit PQ PNG. The bit depth and color limit options are for SDR pictures only."""
     original = convert.png_size(wide)
-    size = convert.scaled(*original, preset["size"]) if preset["size"] < 100 else original
-    filters = convert._scale(size, original, options["resize"])
-    arguments = ["-vf", filters[0]] if filters else []
-    arguments += ["-pix_fmt", "rgb48be", "-pred", "mixed" if options["pngFilter"] == "adaptive" else options["pngFilter"]]
-    arguments += ["-compression_level", str(preset["compression"])]
-    arguments += ["-flags", "+ildct"] if options["pngInterlace"] else []
-    convert.ffmpeg(wide, *arguments, "-frames:v", "1", "-update", "1", out)
-    with open(out, "rb") as handle:
-        data = handle.read()
-    with open(out, "wb") as handle:
-        handle.write(_tagged(data, light, fields))
+    size = convert.target_size(original, preset["size"])
+    filters = convert.scale_filters(size, original, options["resize"])
+    arguments = [*(["-vf", filters[0]] if filters else []), "-pix_fmt", "rgb48be", *convert.png_encoding(preset, options)]
+    convert.save_picture(wide, out, *arguments)
+    convert.rewrite(out, lambda data: _tagged(data, light, fields))
     return size
 
 
@@ -142,7 +128,7 @@ def to_jpg(wide: str, sdr: str, out: str, preset: dict, options: dict, light: Tu
     base = os.path.join(work, "base.jpg")
     size = convert.to_jpg(sdr, base, preset, options, comment)
     raw = os.path.join(work, "hdr.raw")
-    filters = convert._scale(size, convert.png_size(wide), options["resize"])
+    filters = convert.scale_filters(size, convert.png_size(wide), options["resize"])
     convert.ffmpeg(wide, *(["-vf", filters[0]] if filters else []), "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "x2bgr10le", raw)
     peak = max(SDR_WHITE_NITS, light[0])
     _run_tool(
@@ -150,10 +136,7 @@ def to_jpg(wide: str, sdr: str, out: str, preset: dict, options: dict, light: Tu
         + ["-a", "5", "-C", "2", "-c", "0", "-t", "2", "-R", "1"]
         + ["-L", str(peak + 1), "-k", "0.5", "-K", "%.2f" % max(1.01, peak / SDR_WHITE_NITS), "-z", out]
     )
-    with open(out, "rb") as handle:
-        data = handle.read()
-    with open(out, "wb") as handle:
-        handle.write(_small_profile(data))
+    convert.rewrite(out, _small_profile)
     return size
 
 
