@@ -20,7 +20,7 @@ interface GroupProps {
 
 // The values the user may change in the preset chosen above, in a section that is closed until the user opens it.
 function PresetGroup({ settings, change }: GroupProps) {
-  const [open, toggle] = usePersistentOpen("screenshotpro.preset.open");
+  const [open, toggle] = usePersistentOpen("capturehdr.preset.open");
   const preset = settings.presets[settings.preset];
   const defaults = PRESET_DEFAULTS[settings.preset];
   const custom = settings.preset === PRESET_CUSTOM;

@@ -12,11 +12,11 @@ export function TitleView() {
   const inSettings = useView() === "settings";
   return (
     <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", width: "100%", whiteSpace: "nowrap" }}>
-      <span>ScreenshotPro</span>
+      <span>CaptureHDR</span>
       {/* While its view is open the button looks as it does with focus: white with dark content. */}
-      <style>{".screenshotpro-active { background: #fff !important; color: #23262e !important; }"}</style>
+      <style>{".capturehdr-active { background: #fff !important; color: #23262e !important; }"}</style>
       {/* B on this button leaves the settings view too, not the plugin: the focus is here right after A opened it. */}
-      <DialogButton onCancelButton={inSettings ? () => showView("main") : undefined} className={inSettings ? "screenshotpro-active" : undefined} aria-label={strings.settingsButton} onClick={() => showView(inSettings ? "main" : "settings")} style={iconButton}>
+      <DialogButton onCancelButton={inSettings ? () => showView("main") : undefined} className={inSettings ? "capturehdr-active" : undefined} aria-label={strings.settingsButton} onClick={() => showView(inSettings ? "main" : "settings")} style={iconButton}>
         <SettingsIcon />
       </DialogButton>
     </div>

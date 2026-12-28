@@ -85,7 +85,7 @@ def capture(target: str, kind: int, runtime_dir: str, timeout: float = 8.0) -> N
     """Writes a screenshot to `target`, an .avif path, without Steam taking it."""
     if not target.endswith(".avif"):
         raise ValueError("Steam takes every other format")
-    link = "/tmp/screenshotpro-%d-%d%s" % (os.getpid(), next(_count), os.path.splitext(target)[1])
+    link = "/tmp/capturehdr-%d-%d%s" % (os.getpid(), next(_count), os.path.splitext(target)[1])
     os.symlink(target, link)
     try:
         _request(os.path.join(runtime_dir, "gamescope-0"), link, kind, timeout)

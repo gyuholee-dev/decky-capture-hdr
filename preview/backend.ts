@@ -7,7 +7,7 @@ const DEFAULTS: Settings = {
   preset: 0,
   presets: PRESET_DEFAULTS,
   options: OPTION_DEFAULTS,
-  folder: "/home/deck/Pictures/ScreenshotPro",
+  folder: "/home/deck/Pictures/CaptureHDR",
 };
 
 let settings: Settings = DEFAULTS;

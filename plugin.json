@@ -1,10 +1,10 @@
 {
-  "name": "ScreenshotPro",
+  "name": "CaptureHDR",
   "author": "GyuhoLee",
   "flags": [],
   "api_version": 1,
   "publish": {
     "tags": ["screenshot", "hdr"],
-    "description": "ScreenshotPro is a Decky plugin that extends Steam game screenshots."
+    "description": "CaptureHDR is a Decky plugin that extends Steam game screenshots."
   }
 }

@@ -1,2 +1,2 @@
-# decky-screenshot-pro
+# decky-capture-hdr
 

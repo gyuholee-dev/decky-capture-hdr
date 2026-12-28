@@ -92,7 +92,7 @@ export const ko: Strings = {
   cancel: "취소",
   savedToast: "스크린샷을 저장했습니다",
   failedToast: "스크린샷을 저장하지 못했습니다",
-  pluginName: "ScreenshotPro",
+  pluginName: "CaptureHDR",
   githubButton: "GitHub",
   // The info page. Its texts are left empty for now.
   info: {

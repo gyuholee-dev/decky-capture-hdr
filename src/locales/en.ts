@@ -90,7 +90,7 @@ export const en = {
   cancel: "Cancel",
   savedToast: "Screenshot saved",
   failedToast: "Screenshot not saved",
-  pluginName: "ScreenshotPro",
+  pluginName: "CaptureHDR",
   githubButton: "GitHub",
   // The info page. Its texts are left empty for now.
   info: {

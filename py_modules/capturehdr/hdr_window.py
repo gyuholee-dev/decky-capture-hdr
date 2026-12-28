@@ -80,7 +80,7 @@ def open_window():
     x.XDisplayWidth.argtypes = x.XDisplayHeight.argtypes = [ptr, c_int]
     width, height = x.XDisplayWidth(display, 0), x.XDisplayHeight(display, 0)
     window = x.XCreateSimpleWindow(display, x.XDefaultRootWindow(display), 0, 0, width, height, 0, 0, 0)
-    x.XStoreName(display, window, b"ScreenshotPro HDR")
+    x.XStoreName(display, window, b"CaptureHDR HDR")
     one = c_long(1)
     atom = x.XInternAtom(display, b"GAMESCOPE_EXTERNAL_OVERLAY", 0)
     x.XChangeProperty(display, window, atom, 6, 32, 0, byref(one), 1)  # 6: CARDINAL
@@ -100,7 +100,7 @@ class Screen:
         self.width, self.height = width, height
 
         extensions = (c_char_p * 3)(b"VK_KHR_surface", b"VK_KHR_xlib_surface", b"VK_EXT_swapchain_colorspace")
-        application = ApplicationInfo(name=b"ScreenshotPro", apiVersion=1 << 22 | 1 << 12)
+        application = ApplicationInfo(name=b"CaptureHDR", apiVersion=1 << 22 | 1 << 12)
         instance = self.create("vkCreateInstance", InstanceInfo(app=ctypes.cast(byref(application), ptr), extensionCount=3, extensions=extensions), ptr)
         count, devices = u32(8), (ptr * 8)()
         self.call("vkEnumeratePhysicalDevices", instance, byref(count), devices)

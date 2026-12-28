@@ -37,9 +37,9 @@ interface HeaderProps {
 export function GroupHeader({ title, open, disabled, first, onToggle }: HeaderProps) {
   return (
     <>
-      <style>{".screenshotpro-collapse button { height: 24px !important; min-height: 24px !important; padding: 0 !important; display: flex !important; align-items: center !important; justify-content: center !important; } .screenshotpro-collapse-title > div { padding-bottom: 0 !important; } .screenshotpro-collapse-first > div { padding-top: 0 !important; }"}</style>
+      <style>{".capturehdr-collapse button { height: 24px !important; min-height: 24px !important; padding: 0 !important; display: flex !important; align-items: center !important; justify-content: center !important; } .capturehdr-collapse-title > div { padding-bottom: 0 !important; } .capturehdr-collapse-first > div { padding-top: 0 !important; }"}</style>
       <PanelSectionRow>
-        <div className={first ? "screenshotpro-collapse-title screenshotpro-collapse-first" : "screenshotpro-collapse-title"}>
+        <div className={first ? "capturehdr-collapse-title capturehdr-collapse-first" : "capturehdr-collapse-title"}>
           <Field
             // Only this title is centered; the label takes the whole row so that it can be.
             label={<div style={{ width: "100%", textAlign: "center" }}>{title}</div>}
@@ -49,7 +49,7 @@ export function GroupHeader({ title, open, disabled, first, onToggle }: HeaderPr
         </div>
       </PanelSectionRow>
       <PanelSectionRow>
-        <div className="screenshotpro-collapse">
+        <div className="capturehdr-collapse">
           <ButtonItem layout="below" bottomSeparator={open ? "none" : "standard"} disabled={disabled} onClick={onToggle}>
             {open ? <CollapseIcon /> : <ExpandIcon />}
           </ButtonItem>

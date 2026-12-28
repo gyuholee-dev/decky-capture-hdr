@@ -11,7 +11,7 @@ import { showView } from "./view";
 
 // A category: the same open-and-close area as the panel's preset settings.
 function Section({ id, title, first, children }: { id: string; title: string; first?: boolean; children: ReactNode }) {
-  const [open, toggle] = usePersistentOpen(`screenshot-pro.open.${id}`, true);
+  const [open, toggle] = usePersistentOpen(`capture-hdr.open.${id}`, true);
   return (
     <>
       <GroupHeader title={title} open={open} disabled={false} first={first} onToggle={toggle} />

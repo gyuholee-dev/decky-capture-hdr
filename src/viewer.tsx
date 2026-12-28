@@ -7,7 +7,7 @@ import { useHdr, useSideMenu } from "./full-screen";
 import { useHiddenSteamHeader } from "./steam-header";
 import { isKorean, strings } from "./strings";
 
-export const viewerRoute = "/screenshot-pro-viewer";
+export const viewerRoute = "/capture-hdr-viewer";
 
 type Sort = "newest" | "oldest" | "game" | "size";
 

@@ -1,7 +1,7 @@
 {
-  "name": "decky-screenshot-pro",
-  "version": "0.0.2",
-  "description": "ScreenshotPro is a Decky plugin that extends Steam game screenshots.",
+  "name": "decky-capture-hdr",
+  "version": "0.0.3",
+  "description": "CaptureHDR is a Decky plugin that extends Steam game screenshots.",
   "type": "module",
   "scripts": {
     "build": "webpack --config webpack.config.js",
@@ -11,7 +11,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/gyuholee-dev/decky-screenshot-pro.git"
+    "url": "git+https://github.com/gyuholee-dev/decky-capture-hdr.git"
   },
   "keywords": ["decky", "plugin", "steam", "screenshot", "hdr"],
   "author": "GyuhoLee",

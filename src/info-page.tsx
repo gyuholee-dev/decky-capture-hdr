@@ -9,7 +9,7 @@ import { ScrollWindow } from "./scroll-window";
 import { strings } from "./strings";
 
 // Route of the info page. It is registered in index.tsx and opened by the "Plugin Info" button.
-export const infoRoute = "/screenshot-pro-info";
+export const infoRoute = "/capture-hdr-info";
 
 // The page is laid out like GitHub renders a README: a heading with a thin line under it, text with a comfortable
 // line height, and real lists whose wrapped lines align under the first word.

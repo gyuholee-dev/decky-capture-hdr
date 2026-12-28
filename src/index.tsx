@@ -19,7 +19,7 @@ export default definePlugin(() => {
   routerHook.addRoute(infoRoute, () => <InfoPage />, { exact: true });
   const stopWatching = watchScreenshots();
   return {
-    name: "ScreenshotPro",
+    name: "CaptureHDR",
     titleView: <TitleView />,
     content: <Content />,
     icon: <PluginIcon />,

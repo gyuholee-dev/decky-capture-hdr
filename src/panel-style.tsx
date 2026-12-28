@@ -10,13 +10,13 @@ const SCROLL_PADDING = "16px";
 const sliderClasses = gamepadSliderClasses as Record<string, string> | undefined;
 const KEEP_SLIDER_VALUE = [sliderClasses?.DescriptionValue, sliderClasses?.DescriptionValueText]
   .filter(Boolean)
-  .map((name) => `.screenshotpro-marker + * .${name} { min-width: max-content !important; flex-shrink: 0 !important; }`)
+  .map((name) => `.capturehdr-marker + * .${name} { min-width: max-content !important; flex-shrink: 0 !important; }`)
   .join(" ");
 
 // Every label and value in the panel stays on one line. Only explanations wrap (see KeepAll). Steam's own class
 // for a row's label is named too, in case it sets how it wraps itself.
 const fieldClasses = gamepadDialogClasses as Record<string, string> | undefined;
-const NO_WRAP = [".screenshotpro-marker + *", fieldClasses?.FieldLabel && `.screenshotpro-marker + * .${fieldClasses.FieldLabel}`]
+const NO_WRAP = [".capturehdr-marker + *", fieldClasses?.FieldLabel && `.capturehdr-marker + * .${fieldClasses.FieldLabel}`]
   .filter(Boolean)
   .join(", ");
 
@@ -40,11 +40,11 @@ export function ScrollPadding() {
     <>
       <style>
         {/* The section's own bottom margin, and the line Steam draws under its last row. */
-        ".screenshotpro-marker + * { margin-bottom: 0 !important; padding-bottom: 6px !important; } .screenshotpro-marker + * > :last-child > :last-child::after { display: none !important; }"}
+        ".capturehdr-marker + * { margin-bottom: 0 !important; padding-bottom: 6px !important; } .capturehdr-marker + * > :last-child > :last-child::after { display: none !important; }"}
       </style>
       <style>{KEEP_SLIDER_VALUE}</style>
       <style>{`${NO_WRAP} { white-space: nowrap; }`}</style>
-      <span ref={marker} className="screenshotpro-marker" style={{ display: "none" }} />
+      <span ref={marker} className="capturehdr-marker" style={{ display: "none" }} />
     </>
   );
 }

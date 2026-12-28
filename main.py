@@ -9,10 +9,10 @@ import decky
 # Backend modules live in py_modules/, which Decky adds to the import path.
 sys.path.insert(0, os.path.join(decky.DECKY_PLUGIN_DIR, "py_modules"))
 
-from screenshotpro.hdr_view import HdrView  # noqa: E402
-from screenshotpro.settings import Store  # noqa: E402
-from screenshotpro.shots import Shots  # noqa: E402
-from screenshotpro.take import take  # noqa: E402
+from capturehdr.hdr_view import HdrView  # noqa: E402
+from capturehdr.settings import Store  # noqa: E402
+from capturehdr.shots import Shots  # noqa: E402
+from capturehdr.take import take  # noqa: E402
 
 
 def pictures_dir(home: str) -> str:
@@ -38,7 +38,7 @@ class Plugin:
         self.work_dir = os.path.join(decky.DECKY_PLUGIN_RUNTIME_DIR, "work")
         self.settings = Store(
             os.path.join(decky.DECKY_PLUGIN_SETTINGS_DIR, "settings.json"),
-            os.path.join(pictures_dir(decky.DECKY_USER_HOME), "ScreenshotPro"),
+            os.path.join(pictures_dir(decky.DECKY_USER_HOME), "CaptureHDR"),
         )
         self.shots = Shots(decky.DECKY_PLUGIN_RUNTIME_DIR)
         self.hdr_view = HdrView(self.work_dir, self.runtime_dir)
@@ -46,11 +46,11 @@ class Plugin:
             await in_thread(self.hdr_view.hide)  # HDR output left forced by a backend that ended badly
         except Exception:
             decky.logger.exception("Restoring the screen mode failed")
-        decky.logger.info("ScreenshotPro backend loaded (user=%s)", decky.DECKY_USER)
+        decky.logger.info("CaptureHDR backend loaded (user=%s)", decky.DECKY_USER)
 
     async def _unload(self):
         self.hdr_view.hide()
-        decky.logger.info("ScreenshotPro backend unloading")
+        decky.logger.info("CaptureHDR backend unloading")
 
     async def get_settings(self):
         return self.settings.load()

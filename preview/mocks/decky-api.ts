@@ -22,7 +22,7 @@ export function openFilePicker(_type: number, start: string): Promise<{ path: st
     const overlay = document.createElement("div");
     overlay.className = "picker";
     const box = overlay.appendChild(document.createElement("div"));
-    const folders = ["/home/deck/Pictures/ScreenshotPro", "/home/deck/Pictures", "/home/deck/Documents", "/run/media/deck/SDCARD/Screenshots"];
+    const folders = ["/home/deck/Pictures/CaptureHDR", "/home/deck/Pictures", "/home/deck/Documents", "/run/media/deck/SDCARD/Screenshots"];
     for (const path of [...folders, null]) {
       const button = box.appendChild(document.createElement("button"));
       button.textContent = path === null ? "✕" : (path === start ? "● " : "") + path;
