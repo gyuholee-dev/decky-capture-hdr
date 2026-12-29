@@ -1,5 +1,11 @@
-// Draws the screen's pixels from the picture: moved, scaled and turned. Compiled to view.spv:
+// Draws the screen's pixels from the picture: moved, scaled and turned. Of an HDR picture it can draw a heatmap in
+// its place, or its analysis over it: the luminance waveform and the colour gamut diagram. Compiled to view.spv:
 //   glslc -O view.comp -o view.spv
+//
+// SPDX-License-Identifier: GPL-3.0-only
+// The heatmaps are those of StreamHDR (shaders/Shaders/streamhdr/heatmaps.fx): their colour steps are those of
+// gamescope's debug heatmaps and of the HDR analysis effect of Lilium's HDR shaders (EndlesslyFlowering, GPL-3.0).
+// The analysis follows that effect's brightness histogram, CIE 1931 diagram and measures (textures in analysis/).
 #version 450
 
 layout(local_size_x = 8, local_size_y = 8) in;
@@ -7,6 +13,14 @@ layout(local_size_x = 8, local_size_y = 8) in;
 // Both hold A2B10G10R10 pixels, red in the low bits.
 layout(std430, binding = 0) readonly buffer Source { uint source[]; };
 layout(std430, binding = 1) writeonly buffer Target { uint target[]; };
+// What is found in the picture: a mark for each cell of the waveform and then of the diagram.
+layout(std430, binding = 2) buffer Marks { uint marks[]; };
+// The picture's measures: brightest (milli-nits), darkest (1/10000 nit), pixels within BT.709, DCI-P3 and beyond,
+// then the sum of the luminance (1/16 nit) of each column of the waveform.
+layout(std430, binding = 3) buffer Measures { uint highest; uint lowest; uint within709; uint withinP3; uint beyond; uint sums[]; };
+// The graphs' own pictures: the waveform's scale at its size on the screen, then at full size the diagram, its
+// colours and the outline of BT.709. The marks are at full size too, and both are sampled down, as in that effect.
+layout(std430, binding = 4) readonly buffer Atlas { uint atlas[]; };
 
 layout(push_constant) uniform View {
     ivec2 screen;
@@ -15,7 +29,16 @@ layout(push_constant) uniform View {
     vec2 turn;      // cosine and sine of the angle
     float scale;    // screen pixels per picture pixel
     float nits;     // an SDR picture's white; 0 for an HDR picture (PQ BT.2020 already)
+    int mode;       // 0: the picture, 1: with its analysis, 2 to 4: heatmap, extended heatmap, classic heatmap
+    int stage;      // 0: draw the screen, 1: measure and mark the picture's pixels
+    ivec4 wave;     // the waveform's place on the screen: left, top, width, height
+    ivec4 plot;     // where the marks are on the full size scale
+    ivec4 cie;      // the diagram's place
+    float white;    // nits of white in the graphs
+    float shrink;   // screen pixels per pixel of the full size diagram
 } view;
+
+const float WHITE = 80.0;   // nits of white in a heatmap, as in StreamHDR
 
 vec3 pixel(ivec2 at) {
     at = clamp(at, ivec2(0), view.picture - 1);
@@ -35,8 +58,147 @@ vec3 pq(vec3 nits) {
     return pow((0.8359375 + 18.8515625 * y) / (1.0 + 18.6875 * y), vec3(78.84375));
 }
 
+vec3 fromPq(vec3 value) {
+    vec3 p = pow(max(value, 0.0), vec3(1.0 / 78.84375));
+    return pow(max(p - 0.8359375, 0.0) / (18.8515625 - 18.6875 * p), vec3(1.0 / 0.1593017578125)) * 10000.0;
+}
+
+float luminance(vec3 signal) { return max(dot(fromPq(signal), vec3(0.2627002, 0.6779981, 0.0593017)), 0.0); }
+
+// Linear BT.709, 1 being `white` nits, as the screen takes it.
+vec3 encode(vec3 colour, float white) {
+    const mat3 toBt2020 = mat3(0.627404, 0.069097, 0.016391, 0.329283, 0.919540, 0.088013, 0.043313, 0.011362, 0.895595);
+    return pq(toBt2020 * colour * white);
+}
+
+float between(float value, float from, float to) { return (value - from) / (to - from); }
+
+vec3 hard(float y) {
+    vec3 grey = vec3(y / 203.0 * 0.25);
+    if (y <= 203.0) return grey;
+    if (y <= 500.0) return mix(grey, vec3(0.15, 1.0, 0.15), 0.25 * between(y, 203.0, 500.0));
+    if (y <= 1000.0) return mix(grey, vec3(1.0, 1.0, 0.15), 0.25 + 0.75 * between(y, 500.0, 1000.0));
+    return mix(vec3(1.0, 1.0, 0.15), vec3(1.0, 0.15, 0.15), clamp(0.25 + 0.75 * between(y, 1000.0, 5000.0), 0.0, 1.0));
+}
+
+// Below 100 nits the grey is `low` for the given brightness.
+vec3 extended(float y, float low) {
+    if (y <= 100.0) return vec3(low);
+    if (y <= 203.0) return vec3(0.0, 1.0, 1.0 - between(y, 100.0, 203.0));
+    if (y <= 400.0) return vec3(between(y, 203.0, 400.0), 1.0, 0.0);
+    if (y <= 1000.0) return vec3(1.0, 1.0 - between(y, 400.0, 1000.0), 0.0);
+    if (y <= 4000.0) return vec3(1.0, 0.0, between(y, 1000.0, 4000.0));
+    if (y <= 10000.0) return vec3(max(1.0 - between(y, 4000.0, 10000.0), 0.0), 0.0, 1.0);
+    return vec3(6.25, 0.0, 0.0);
+}
+
+vec3 classic(float y) {
+    if (y <= 3.16) return vec3(0.0, 0.0, between(y, 0.0, 3.16));
+    if (y <= 10.0) return vec3(0.0, between(y, 3.16, 10.0), 1.0);
+    if (y <= 31.6) return vec3(0.0, 1.0, 1.0 - between(y, 10.0, 31.6));
+    if (y <= 100.0) return vec3(between(y, 31.6, 100.0), 1.0, 0.0);
+    if (y <= 316.0) return vec3(1.0, mix(1.0, 0.2, between(y, 100.0, 316.0)), 0.0);
+    if (y <= 1000.0) return vec3(1.0, mix(0.2, 0.0, between(y, 316.0, 1000.0)), 0.0);
+    if (y <= 3160.0) return vec3(1.0, 0.0, between(y, 1000.0, 3160.0));
+    return vec3(1.0, clamp(between(y, 3160.0, 10000.0), 0.0, 1.0), 1.0);
+}
+
+vec3 heatmap(vec3 signal) {
+    // The hard heatmap goes by the brightest channel, the others by the luminance. gamescope's colours are
+    // picture values, so they are made linear.
+    if (view.mode == 2) {
+        vec3 channels = fromPq(signal);
+        return encode(pow(hard(max(max(channels.r, channels.g), channels.b)), vec3(2.2)), WHITE);
+    }
+    float y = luminance(signal);
+    if (view.mode == 3) return encode(extended(y, y / 100.0 * 0.25), WHITE);
+    return encode(pow(classic(y), vec3(2.2)), WHITE);
+}
+
+vec3 picel(uint word) { return vec3(word & 255u, (word >> 8) & 255u, (word >> 16) & 255u) / 255.0; }
+
+const ivec2 DIAGRAM = ivec2(836, 937);
+
+// What one pixel of the full size scale holds besides the scale: the lines of the brightest and darkest, or a mark.
+vec3 trace(ivec2 at) {
+    if (any(lessThan(at, ivec2(0))) || any(greaterThanEqual(at, view.plot.zw))) return vec3(0.0);
+    int top = view.plot.w - 1;
+    int brightest = top - int(round(pq(vec3(float(highest) / 1000.0)).r * float(top)));
+    if (at.y >= brightest && at.y <= brightest + 3) return vec3(1.0, 1.0, 0.0);
+    int darkest = top - int(round(pq(vec3(float(lowest) / 10000.0)).r * float(top)));
+    if (at.y >= darkest - 3 && at.y <= darkest) return vec3(1.0);
+    if (marks[at.y * view.plot.z + at.x] == 0u) return vec3(0.0);
+    return extended(fromPq(vec3(float(top - at.y) / float(top))).r, 0.666);
+}
+
+vec3 waveform(ivec2 inside) {
+    vec3 colour = picel(atlas[inside.y * view.wave.z + inside.x]);
+    vec2 at = (vec2(inside) + 0.5) * vec2(2130.0, 1150.0) / vec2(view.wave.zw) - vec2(view.plot.xy) - 0.5;
+    ivec2 first = ivec2(floor(at));
+    vec2 part = at - floor(at);
+    colour += mix(mix(trace(first), trace(first + ivec2(1, 0)), part.x),
+                  mix(trace(first + ivec2(0, 1)), trace(first + ivec2(1, 1)), part.x), part.y);
+    return encode(colour, view.white);
+}
+
+vec3 dot_of(ivec2 at) {
+    at = clamp(at, ivec2(0), DIAGRAM - 1);
+    int cell = at.y * DIAGRAM.x + at.x;
+    int first = view.wave.z * view.wave.w;  // the diagram's pictures follow the waveform's scale
+    int cells = DIAGRAM.x * DIAGRAM.y;
+    bool marked = marks[view.plot.z * view.plot.w + cell] != 0u;
+    return picel(atlas[first + (marked ? cells : 0) + cell]) + picel(atlas[first + 2 * cells + cell]);
+}
+
+vec3 diagram(ivec2 inside) {
+    vec2 at = (vec2(inside) + 0.5) / view.shrink - 0.5;
+    ivec2 first = ivec2(floor(at));
+    vec2 part = at - floor(at);
+    vec3 colour = mix(mix(dot_of(first), dot_of(first + ivec2(1, 0)), part.x),
+                      mix(dot_of(first + ivec2(0, 1)), dot_of(first + ivec2(1, 1)), part.x), part.y);
+    return encode(pow(colour, vec3(2.2)), view.white);
+}
+
+// Whether linear light is within the gamut a matrix from BT.2020 leads to, give or take the steps of a 10 bit signal.
+bool within(mat3 matrix, vec3 light) {
+    vec3 there = matrix * light;
+    return min(there.r, min(there.g, there.b)) >= -0.005 * max(light.r, max(light.g, light.b));
+}
+
+void measure(ivec2 at) {
+    if (at.x >= view.picture.x || at.y >= view.picture.y) return;
+    vec3 light = fromPq(pixel(at));
+    float y = max(dot(light, vec3(0.2627002, 0.6779981, 0.0593017)), 0.0);
+
+    int column = at.x * view.plot.z / view.picture.x;
+    int top = view.plot.w - 1;
+    int row = clamp(top - int(round(pq(vec3(y)).r * float(top))), 0, top);
+    marks[row * view.plot.z + column] = 1u;
+    atomicAdd(sums[column], uint(y * 16.0 + 0.5));
+    atomicMax(highest, uint(y * 1000.0 + 0.5));
+    atomicMin(lowest, uint(y * 10000.0 + 0.5));
+
+    const mat3 to709 = mat3(1.660491, -0.124550, -0.018151, -0.587641, 1.132900, -0.100579, -0.072850, -0.008349, 1.118730);
+    const mat3 toP3 = mat3(1.343578, -0.065298, 0.002822, -0.282180, 1.075788, -0.019598, -0.061399, -0.010491, 1.016777);
+    if (within(to709, light)) atomicAdd(within709, 1u);
+    else if (within(toP3, light)) atomicAdd(withinP3, 1u);
+    else atomicAdd(beyond, 1u);
+
+    const mat3 toXyz = mat3(0.636958, 0.262700, 0.0, 0.144617, 0.677998, 0.028073, 0.168881, 0.059302, 1.060985);
+    vec3 xyz = toXyz * light;
+    float total = xyz.x + xyz.y + xyz.z;
+    if (total <= 0.0) return;
+    // The diagram's picture: 1000 pixels to 1 of x and y, with a border of 50.
+    ivec2 cell = ivec2(round(xyz.x / total * 1000.0) + 49.0, 837.0 - round(xyz.y / total * 1000.0) + 48.0);
+    if (all(greaterThanEqual(cell, ivec2(0))) && all(lessThan(cell, DIAGRAM))) marks[view.plot.z * view.plot.w + cell.y * DIAGRAM.x + cell.x] = 1u;
+}
+
 void main() {
     ivec2 at = ivec2(gl_GlobalInvocationID.xy);
+    if (view.stage == 1) {
+        measure(at);
+        return;
+    }
     if (at.x >= view.screen.x || at.y >= view.screen.y) return;
     uint index = uint(at.y * view.screen.x + at.x);
     // A picture scaled down is sampled at several points of each screen pixel, or thin lines break up.
@@ -54,6 +216,15 @@ void main() {
     if (view.nits > 0.0) {
         const mat3 toBt2020 = mat3(0.627404, 0.069097, 0.016391, 0.329283, 0.919540, 0.088013, 0.043313, 0.011362, 0.895595);
         color = pq(toBt2020 * pow(color, vec3(2.2)) * view.nits);
+    } else if (view.picture.x > 0) {
+        // Where the screen shows no picture, the heatmap leaves it black.
+        if (view.mode >= 2 && color != vec3(0.0)) color = heatmap(color);
+        if (view.mode == 1) {
+            ivec2 inside = at - view.wave.xy;
+            if (all(greaterThanEqual(inside, ivec2(0))) && all(lessThan(inside, view.wave.zw))) color = waveform(inside);
+            inside = at - view.cie.xy;
+            if (all(greaterThanEqual(inside, ivec2(0))) && all(lessThan(inside, view.cie.zw))) color = diagram(inside);
+        }
     }
     uvec3 value = uvec3(color * 1023.0 + 0.5);
     target[index] = value.r | (value.g << 10) | (value.b << 20) | (3u << 30);

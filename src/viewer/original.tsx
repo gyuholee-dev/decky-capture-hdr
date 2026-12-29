@@ -6,9 +6,9 @@ import { getImage, Shot } from "../api";
 import { useCursor } from "../cursor";
 import { takeAll } from "../edges";
 import { useWindow } from "../hdr-overlay";
-import { useHiddenSteamHeader, useHiddenSteamHints, useOverlayState, useSeeThrough, useShoulderHintsFirst, useSideMenu } from "../steam";
+import { useDarkSteamHints, useHiddenSteamHeader, useHiddenSteamHints, useOverlayState, useSeeThrough, useShoulderHintsFirst, useSideMenu } from "../steam";
 import { strings } from "../strings";
-import { InfoPanel } from "./info-panel";
+import { BOX, InfoBox } from "./info-box";
 
 const coverSteamBars = 7001; // the button hints are at 7000
 
@@ -28,36 +28,39 @@ function Gone({ onGone, startOnLast }: { onGone(): void; startOnLast?: boolean }
   return <span ref={mark} style={{ display: "none" }} />;
 }
 
-// One screenshot over the whole screen with Steam's button hints laid over it, which Y takes away and brings back,
-// as a touch in the middle does; a touch at either side changes the picture.
-// The picture is drawn by the backend's window under Steam's page, HDR in HDR. A opens a submenu of actions, the shoulder buttons change the picture. While one of
+// One screenshot over the whole screen with a box about it, Steam's button hints and, if chosen, its analysis laid over it,
+// which Y takes away and brings back, as a touch in the middle does; a touch at either side changes the picture.
+// The picture is drawn by the backend's window under Steam's page, HDR in HDR. A opens a submenu of actions, X chooses how an HDR picture is shown, the shoulder buttons change the picture. While one of
 // Steam's menus is open, its top bar and button hints show with it.
 export function Original({ shots, index, onIndex, onClose, onDelete }: { shots: Shot[]; index: number; onIndex(index: number): void; onClose(): void; onDelete(shot: Shot, watch: () => ReactNode): void }) {
   const shot = shots[index];
-  // The list carries thumbnails; the original is read when it is shown.
-  const [original, setOriginal] = useState({ id: "", url: "" });
-  useEffect(() => {
-    let current = true; // a late answer for a picture already left is dropped
-    getImage(shot.id).then((url) => current && setOriginal({ id: shot.id, url }));
-    return () => {
-      current = false;
-    };
-  }, [shot.id]);
-
   const root = useRef<HTMLDivElement>(null);
   const here = useCursor(true); // the cursor starts in the viewer
   useShoulderHintsFirst(root, strings.previous, strings.next);
 
   const [hints, setHints] = useState(true); // Steam's button hints
   const [dialogs, setDialogs] = useState(0); // open submenus and dialogs
-  const [info, setInfo] = useState(false); // the panel about the picture
+  const [view, setView] = useState(0); // what an HDR picture is shown as, see hdr_window.py
+  const mode = shot.hdr && (view !== 1 || hints) ? view : 0; // the analysis goes and comes with the hints
   const menu = useSideMenu();
   useHiddenSteamHeader(menu === 0);
   const near = shots.length > 1 ? [shots[(index + 1) % shots.length], shots[(index - 1 + shots.length) % shots.length]] : [];
   // An SDR picture that the window cannot show (a screen without HDR) is still on the page: nothing to report.
-  const drawn = useWindow(shot, near, (error) => shot.hdr && toaster.toast({ title: strings.hdrFailed, body: error }));
+  const { drawn, failed, measures } = useWindow(shot, mode, near, (error) => shot.hdr && toaster.toast({ title: strings.hdrFailed, body: error }));
+  // The list carries thumbnails. The original is read only when the window cannot show it: sending it takes about a
+  // second, and every other answer of the backend waits behind it, the measures among them.
+  const [original, setOriginal] = useState({ id: "", url: "" });
+  useEffect(() => {
+    if (!failed) return;
+    let current = true; // a late answer for a picture already left is dropped
+    getImage(shot.id).then((url) => current && setOriginal({ id: shot.id, url }));
+    return () => {
+      current = false;
+    };
+  }, [shot.id, failed]);
   useOverlayState();
   useSeeThrough(root, drawn);
+  useDarkSteamHints(root, BOX);
   useHiddenSteamHints(root, !hints && dialogs === 0 && menu === 0);
   const toggle = () => setHints(!hints);
 
@@ -88,6 +91,17 @@ export function Original({ shots, index, onIndex, onClose, onDelete }: { shots: 
       </Menu>,
     );
   };
+  const openHdrMenu = () => {
+    const gone = watch();
+    showContextMenu(
+      <Menu label={strings.hdrInfo} cancelText={strings.cancel}>
+        {gone}
+        {strings.hdrViews.map((name, at) => (
+          <MenuItem key={at} onSelected={() => setView(at)}>{at === view ? `✓ ${name}` : name}</MenuItem>
+        ))}
+      </Menu>,
+    );
+  };
   // Steam's bars, menus and dialogs are drawn under 7001.
   const under = hints || dialogs > 0 || menu > 0;
 
@@ -101,8 +115,8 @@ export function Original({ shots, index, onIndex, onClose, onDelete }: { shots: 
         onButtonDown={onButtonDown}
         actionDescriptionMap={{ [GamepadButton.BUMPER_LEFT]: strings.previous, [GamepadButton.BUMPER_RIGHT]: strings.next }}
         onGamepadDirection={takeAll}
-        onSecondaryButton={() => setInfo(!info)}
-        onSecondaryActionDescription={strings.details}
+        onSecondaryButton={shot.hdr ? openHdrMenu : undefined}
+        onSecondaryActionDescription={shot.hdr ? strings.hdrInfo : undefined}
         onOptionsButton={toggle}
         onOptionsActionDescription={hints ? strings.hide : strings.show}
         style={{ position: "fixed", top: 0, left: 0, right: 0, bottom: 0, zIndex: under ? 100 : coverSteamBars, background: drawn ? "transparent" : "#000" }}
@@ -110,7 +124,7 @@ export function Original({ shots, index, onIndex, onClose, onDelete }: { shots: 
         <div onClick={onTouch} style={{ position: "absolute", inset: 0 }}>
           <img src={original.id === shot.id && original.url ? original.url : shot.url} style={{ width: "100%", height: "100%", objectFit: "contain", display: "block", visibility: drawn ? "hidden" : "visible" }} />
         </div>
-        {info && <InfoPanel shot={shot} />}
+        {hints && <InfoBox shot={shot} measures={shot.hdr && !failed ? measures : null} />}
       </Focusable>
     </div>
   );

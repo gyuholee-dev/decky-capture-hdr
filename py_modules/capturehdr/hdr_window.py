@@ -6,8 +6,10 @@ bar and the plugin's own page are over the picture. The window takes no input.
 
 Run as a program with the system's python3. It first answers "ready WIDTH HEIGHT" with the screen's size, then reads
 one command a line:
-  show SDR WIDTH HEIGHT PATH   the raw picture at PATH (ffmpeg's x2bgr10le), fitted to the screen. SDR is 1 for an
-      SDR picture, 0 for an HDR one (PQ BT.2020 values). Answers "shown".
+  show SDR MODE WIDTH HEIGHT PATH   the raw picture at PATH (ffmpeg's x2bgr10le), fitted to the screen. SDR is 1 for
+      an SDR picture, 0 for an HDR one (PQ BT.2020 values). MODE is what an HDR picture is shown as: 0 itself, 1 with
+      its waveform and gamut diagram, 2 to 4 as a heatmap, extended heatmap or classic heatmap. Answers "shown", for an
+      HDR picture followed by its measures: brightest, average and darkest nits, percent in BT.709, DCI-P3 and BT.2020.
   blank                        gives up the place under Steam and waits out of sight. Answers "shown".
 It is fully transparent until the first picture too, and ends when standard input closes. view.spv does the drawing.
 With the argument "restore" it only clears what a window that ended badly left on the screen.
@@ -17,6 +19,7 @@ from __future__ import annotations
 import ctypes
 import os
 import select
+import subprocess
 import sys
 from ctypes import POINTER, byref, c_char_p, c_float, c_int, c_long, c_uint32, c_uint64, c_ulong, c_void_p
 
@@ -29,7 +32,16 @@ COLOR_SPACE_HDR10_ST2084 = 1000104008
 LAYOUT_UNDEFINED, LAYOUT_TRANSFER_DST, LAYOUT_PRESENT = 0, 7, 1000001002
 STORAGE_BUFFER, COMPUTE = 7, 0x20
 SHADER = os.path.join(os.path.dirname(__file__), "view.spv")
-
+# The graphs of the analysis, from StreamHDR's textures: the diagram at 0.4687 of its size on a screen 1920 wide, the
+# waveform as high as the diagram.
+TEXTURES = os.path.join(os.path.dirname(__file__), "analysis")
+GRAPH_SCALE = 0.4687 / 1920  # of the screen's width, per texture pixel
+SCALE_SIZE = (2130, 1150)  # the waveform's scale
+PLOT = (250, 64, 1820, 1024)  # where the marks are on it: left, top, width, height
+DIAGRAM_SIZE = (836, 937)  # the gamut diagram
+ABOVE_HINTS = 0.9355  # where Steam's button hints begin, as a part of the screen's height
+GAP = 16 / 1022  # of the screen's width: the graphs stand off the side edges as the page's info box does
+MEASURES = 5  # words of the measures before the columns' sums
 
 def struct(name, *fields):
     return type(name, (ctypes.Structure,), {"_fields_": list(fields)})
@@ -88,7 +100,8 @@ Write = info("Write", 35, ("set", u64), ("binding", u32), ("element", u32), ("co
 MemoryBarrier = info("MemoryBarrier", 46, ("srcAccess", u32), ("dstAccess", u32))
 Push = struct(
     "Push", ("screenWidth", c_int), ("screenHeight", c_int), ("width", c_int), ("height", c_int), ("x", c_float), ("y", c_float),
-    ("cos", c_float), ("sin", c_float), ("scale", c_float), ("nits", c_float),
+    ("cos", c_float), ("sin", c_float), ("scale", c_float), ("nits", c_float), ("mode", c_int), ("stage", c_int),
+    ("wave", c_int * 4), ("plot", c_int * 4), ("cie", c_int * 4), ("white", c_float), ("shrink", c_float),
 )
 
 
@@ -192,6 +205,8 @@ class Screen:
         # What is drawn, then copied to the swapchain's image: used by the GPU only.
         self.target, _ = self.make_buffer(self.size, 0x20 | 0x1, 0x1)
         self.source, self.source_memory, self.source_size, self.pixels = None, None, 0, ptr()
+        self.make_graphs()
+        self.mode = 0
         self.make_pipeline()
 
         self.path = ""
@@ -242,8 +257,8 @@ class Screen:
             code = handle.read()
         words = ctypes.create_string_buffer(code, len(code))
         module = self.create("vkCreateShaderModule", ShaderInfo(size=len(code), code=ctypes.cast(words, ptr)), u64, self.device)
-        bindings = (Binding * 2)(Binding(0, STORAGE_BUFFER, 1, COMPUTE, None), Binding(1, STORAGE_BUFFER, 1, COMPUTE, None))
-        sets = self.create("vkCreateDescriptorSetLayout", SetLayoutInfo(count=2, bindings=ctypes.cast(bindings, ptr)), u64, self.device)
+        bindings = (Binding * 5)(*(Binding(number, STORAGE_BUFFER, 1, COMPUTE, None) for number in range(5)))
+        sets = self.create("vkCreateDescriptorSetLayout", SetLayoutInfo(count=5, bindings=ctypes.cast(bindings, ptr)), u64, self.device)
         layouts = (u64 * 1)(sets.value)
         pushed = PushRange(COMPUTE, 0, ctypes.sizeof(Push))
         self.layout = self.create(
@@ -254,7 +269,7 @@ class Screen:
         wanted = PipelineInfo(stage=StageInfo(stage=COMPUTE, module=module.value, name=b"main"), layout=self.layout.value, baseIndex=-1)
         self.pipeline = u64()
         self.call("vkCreateComputePipelines", self.device, u64(0), u32(1), byref(wanted), None, byref(self.pipeline))
-        sizes = PoolSize(STORAGE_BUFFER, 2)
+        sizes = PoolSize(STORAGE_BUFFER, 5)
         pool = self.create("vkCreateDescriptorPool", DescriptorPoolInfo(maxSets=1, sizeCount=1, sizes=ctypes.cast(byref(sizes), ptr)), u64, self.device)
         self.set = u64()
         self.call("vkAllocateDescriptorSets", self.device, byref(SetInfo(pool=pool.value, count=1, layouts=ctypes.cast(layouts, ptr))), byref(self.set))
@@ -281,6 +296,9 @@ class Screen:
         ctypes.memmove(self.pixels, data, size)
         self.point(0, self.source.value, size)
         self.point(1, self.target.value, self.size)
+        self.point(2, self.marks.value, self.marks_size)
+        self.point(3, self.tally.value, self.tally_size)
+        self.point(4, self.atlas.value, self.atlas_size)
         self.path, self.width_of_picture, self.height_of_picture = path, width, height
 
     # --- drawing ---------------------------------------------------------------------------------------------
@@ -290,7 +308,74 @@ class Screen:
         return Push(
             screenWidth=self.width, screenHeight=self.height, width=width, height=height, x=width / 2, y=height / 2,
             cos=1.0, sin=0.0, scale=min(self.width / width, self.height / height), nits=self.nits,
+            mode=self.mode, wave=(c_int * 4)(*self.wave), plot=(c_int * 4)(*self.plot), cie=(c_int * 4)(*self.cie),
+            white=self.white, shrink=self.shrink,
         )
+
+    def run_shader(self, values: Push, width: int, height: int) -> None:
+        self.vk.vkCmdPushConstants(self.command, self.layout, u32(COMPUTE), u32(0), u32(ctypes.sizeof(values)), byref(values))
+        self.vk.vkCmdDispatch(self.command, u32((width + 7) // 8), u32((height + 7) // 8), u32(1))
+
+    def measure(self, values: Push) -> None:
+        """Has the shader measure the picture and mark it in the graphs."""
+        start = (u32 * (MEASURES + self.plot[2]))()
+        start[1] = 0xFFFFFFFF  # the darkest so far
+        ctypes.memmove(self.measured, start, ctypes.sizeof(start))
+        self.vk.vkCmdFillBuffer(self.command, self.marks, u64(0), u64(self.marks_size), u32(0))
+        cleared = MemoryBarrier(srcAccess=0x1000, dstAccess=0x40)
+        self.vk.vkCmdPipelineBarrier(
+            self.command, u32(0x1000), u32(0x800), u32(0), u32(1), byref(cleared), u32(0), None, u32(0), None)
+        values.stage = 1
+        self.run_shader(values, values.width, values.height)
+        values.stage = 0
+        marked = MemoryBarrier(srcAccess=0x40, dstAccess=0x20 | 0x2000)  # read by the shader and by the program
+        self.vk.vkCmdPipelineBarrier(
+            self.command, u32(0x800), u32(0x800 | 0x4000), u32(0), u32(1), byref(marked), u32(0), None, u32(0), None)
+
+    def measures(self) -> str:
+        """Of the picture last drawn: brightest, average and darkest nits, percent in BT.709, DCI-P3 and BT.2020."""
+        words = (u32 * (MEASURES + self.plot[2])).from_address(self.measured.value)
+        pixels = self.width_of_picture * self.height_of_picture
+        values = [words[0] / 1000, sum(words[MEASURES:]) / 16 / pixels, words[1] / 10000]
+        values += [100 * words[at] / pixels for at in (2, 3, 4)]
+        return " ".join("%.6f" % value for value in values)
+
+    # --- the graphs' own pictures ---------------------------------------------------------------------------
+
+    def make_graphs(self) -> None:
+        """Places the graphs on the screen and reads their pictures, scaled to that size, into one buffer."""
+        part = GRAPH_SCALE * self.width
+        gap = round(GAP * self.width)
+        bottom = round(ABOVE_HINTS * self.height)  # they stand on the hints
+        cie = [round(size * part) for size in DIAGRAM_SIZE]
+        wave = [round(size * cie[1] / SCALE_SIZE[1]) for size in SCALE_SIZE]
+        self.wave = [self.width - gap - wave[0], bottom - wave[1], wave[0], wave[1]]
+        self.plot, self.shrink = list(PLOT), part
+        self.cie = [gap, bottom - cie[1], cie[0], cie[1]]
+        atlas = self.texture(["brightness_histogram_scale"], "scale=%d:%d:flags=area" % (wave[0], wave[1]))
+        atlas += self.texture(["cie_1931_black_bg"], "format=rgb24")
+        atlas += self.texture(["cie_1931"], "format=rgb24,pad=836:937:50:50")
+        atlas += self.texture(["cie_1931_csp_triangle_bt.709"], "format=rgb24")
+        self.atlas_size = len(atlas)
+        self.atlas, memory = self.make_buffer(self.atlas_size, 0x20, 0x6)
+        mapped = ptr()
+        self.call("vkMapMemory", self.device, memory, u64(0), u64(self.atlas_size), u32(0), byref(mapped))
+        ctypes.memmove(mapped, atlas, self.atlas_size)
+        self.marks_size = (PLOT[2] * PLOT[3] + DIAGRAM_SIZE[0] * DIAGRAM_SIZE[1]) * 4
+        self.marks, _ = self.make_buffer(self.marks_size, 0x20 | 0x2, 0x1)
+        self.tally_size = (MEASURES + self.plot[2]) * 4
+        self.tally, memory = self.make_buffer(self.tally_size, 0x20, 0x6)
+        self.measured = ptr()
+        self.call("vkMapMemory", self.device, memory, u64(0), u64(self.tally_size), u32(0), byref(self.measured))
+        self.white = 203.0
+
+    def texture(self, names: list, filters: str) -> bytes:
+        inputs = [part for name in names for part in ("-i", os.path.join(TEXTURES, "lilium__%s.png" % name))]
+        how = "-filter_complex" if len(names) > 1 else "-vf"
+        return subprocess.run(
+            ["ffmpeg", "-v", "error", *inputs, how, filters, "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgba", "-"],
+            check=True, capture_output=True,
+        ).stdout
 
     def draw(self) -> None:
         """One frame."""
@@ -304,8 +389,9 @@ class Screen:
         sets = (u64 * 1)(self.set.value)
         self.vk.vkCmdBindPipeline(self.command, u32(1), self.pipeline)
         self.vk.vkCmdBindDescriptorSets(self.command, u32(1), self.layout, u32(0), u32(1), sets, u32(0), None)
-        self.vk.vkCmdPushConstants(self.command, self.layout, u32(COMPUTE), u32(0), u32(ctypes.sizeof(values)), byref(values))
-        self.vk.vkCmdDispatch(self.command, u32((self.width + 7) // 8), u32((self.height + 7) // 8), u32(1))
+        if not self.sdr and values.width:  # an HDR picture's measures are always told
+            self.measure(values)
+        self.run_shader(values, self.width, self.height)
         written = MemoryBarrier(srcAccess=0x40, dstAccess=0x800)
         self.vk.vkCmdPipelineBarrier(
             self.command, u32(0x800), u32(0x1000), u32(0), u32(1), byref(written), u32(0), None, u32(0), None)
@@ -335,8 +421,9 @@ def do(screen: Screen, line: str) -> None:
         under.mark_window(window.id, False)
         print("shown", flush=True)
     elif word == "show":
-        sdr, width, height, path = rest.split(" ", 3)
-        screen.sdr = sdr == "1"
+        sdr, mode, width, height, path = rest.split(" ", 4)
+        screen.sdr, screen.mode = sdr == "1", int(mode)
+        screen.white = under.sdr_nits()
         screen.nits = under.sdr_nits() if screen.sdr else 0.0
         if path != screen.path:
             screen.load(path, int(width), int(height))
@@ -347,7 +434,7 @@ def do(screen: Screen, line: str) -> None:
         screen.settle()
         if not held:
             under.take(window.id)
-        print("shown", flush=True)
+        print("shown %s" % screen.measures() if not screen.sdr else "shown", flush=True)
 
 
 def main() -> None:

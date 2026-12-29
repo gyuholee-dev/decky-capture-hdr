@@ -90,12 +90,6 @@ export interface Shot {
   url: string; // the thumbnail
 }
 
-export interface PictureInfo {
-  file: string; // the name of the file that is shown
-  peak: number; // an HDR picture's brightest, in nits; 0 for an SDR one
-  waveform: string;
-}
-
 export interface Captured {
   notify: boolean;
   files: string[];
@@ -112,10 +106,9 @@ export const devNamed = callable<[request: string, name: string], void>("dev_nam
 export const getImage = callable<[string], string>("get_image");
 // The numbers are shares of the screen to leave see-through: top, bottom, right, and a box (left, top, right,
 // bottom edge) for what the page draws itself. Returns what went wrong, if anything.
-export const showPicture = callable<[string], string>("show_picture");
+export const showPicture = callable<[string, number], { error: string; measures: number[] }>("show_picture");
 export const preparePicture = callable<[string], void>("prepare_picture"); // converts ahead, for a quick showPicture
 export const screenReady = callable<[slider: number], void>("screen_ready");
 export const hidePicture = callable<[], void>("hide_picture");
 export const viewHdr = callable<[boolean], void>("view_hdr"); // the screen is in HDR mode while the viewer is open
-export const getInfo = callable<[string], PictureInfo | null>("picture_info");
 export const deleteShot = callable<[string], Shot[]>("delete_shot");

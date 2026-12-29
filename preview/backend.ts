@@ -44,7 +44,6 @@ export async function call(name: string, args: unknown[]): Promise<unknown> {
   if (name === "get_image") return shots.find((shot) => shot.id === args[0])?.url ?? "";
   if (name === "capture") return null;
   if (name === "show_picture") return new Promise(() => {}); // no window here: the page's own picture stays
-  if (name === "picture_info") return { file: "20261227_120000.avif", peak: 1000, waveform: "" };
   if (name === "screen_ready" || name === "hide_picture" || name === "prepare_picture" || name === "view_hdr") return null;
   if (name === "delete_shot") return (shots = shots.filter((shot) => shot.id !== args[0]));
   throw new Error("unknown call " + name);

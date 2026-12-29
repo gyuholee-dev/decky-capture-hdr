@@ -158,17 +158,17 @@ class Plugin:
     async def get_image(self, identifier: str):
         return await in_thread(self.shots.image, identifier)
 
-    async def show_picture(self, identifier: str):
-        """Shows the screenshot over the whole screen, under Steam's page. Returns what went wrong, or nothing."""
+    async def show_picture(self, identifier: str, mode: int = 0):
+        """Shows the screenshot over the whole screen, under Steam's page. Returns what went wrong, if anything, and an
+        HDR picture's measures."""
         source, hdr = self.shots.source(identifier)
         try:
             if not source:
                 raise RuntimeError("no picture")
-            await in_thread(self.hdr_view.show, source, hdr)
-            return ""
+            return {"error": "", "measures": await in_thread(self.hdr_view.show, source, hdr, int(mode))}
         except Exception as error:
             decky.logger.exception("Showing a screenshot failed")
-            return str(error)
+            return {"error": str(error), "measures": []}
 
     async def prepare_picture(self, identifier: str):
         """Converts a screenshot ahead of time, so that it is shown at once."""
@@ -178,18 +178,6 @@ class Plugin:
                 await in_thread(self.hdr_view.prepare_ahead, source, hdr)
         except Exception:  # showing it will try again and say what is wrong
             decky.logger.exception("Preparing a screenshot failed")
-
-    async def picture_info(self, identifier: str):
-        """What the info panel shows of a screenshot: its file, and its brightness measured."""
-        source, hdr = self.shots.source(identifier)
-        try:
-            if not source:
-                return None
-            peak, waveform = await in_thread(self.hdr_view.measure, source, hdr)
-            return {"file": os.path.basename(source), "peak": peak, "waveform": waveform}
-        except Exception:
-            decky.logger.exception("Measuring a screenshot failed")
-            return None
 
     async def hide_picture(self):
         await in_thread(self.hdr_view.hide)

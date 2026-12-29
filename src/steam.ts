@@ -148,15 +148,32 @@ export function useOverlayState() {
   }, []);
 }
 
-// Takes Steam's button hints out of sight. They are the layer at 7000 that ends at the bottom of the screen.
+// Steam's button hints are the layer at 7000 that ends at the bottom of the screen.
+const hintLayers = (page: Document, View: Window) =>
+  Array.from(page.querySelectorAll<HTMLElement>("body div")).filter(
+    (other) => View.getComputedStyle(other).zIndex === "7000" && other.getBoundingClientRect().bottom >= View.innerHeight - 1,
+  );
+
+// Gives the button hints a background of their own while `element` is up. Steam's is half see-through black, which
+// over an HDR picture, blended in linear light, leaves little of a dark bar.
+export function useDarkSteamHints(element: { current: Element | null }, background: string) {
+  useEffect(() => {
+    const page = element.current?.ownerDocument;
+    const View = page?.defaultView;
+    if (!page || !View) return;
+    const hints = hintLayers(page, View);
+    hints.forEach((other) => (other.style.backgroundColor = background));
+    return () => hints.forEach((other) => (other.style.backgroundColor = ""));
+  }, [background]);
+}
+
+// Takes Steam's button hints out of sight.
 export function useHiddenSteamHints(element: { current: Element | null }, hidden: boolean) {
   useEffect(() => {
     const page = element.current?.ownerDocument;
     const View = page?.defaultView;
     if (!hidden || !page || !View) return;
-    const hints = Array.from(page.querySelectorAll<HTMLElement>("body div")).filter(
-      (other) => View.getComputedStyle(other).zIndex === "7000" && other.getBoundingClientRect().bottom >= View.innerHeight - 1,
-    );
+    const hints = hintLayers(page, View);
     hints.forEach((other) => (other.style.visibility = "hidden"));
     return () => hints.forEach((other) => (other.style.visibility = ""));
   }, [hidden]);

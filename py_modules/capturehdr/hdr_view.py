@@ -16,7 +16,6 @@ on the root window of :0 is 1 while the window is up, so such a program can step
 """
 from __future__ import annotations
 
-import base64
 import glob
 import hashlib
 import math
@@ -37,8 +36,6 @@ PYTHON = "/usr/bin/python3"  # the system's: Decky's own Python is a frozen prog
 WINDOW = os.path.join(os.path.dirname(__file__), "hdr_window.py")
 OFF_SCREEN = 0.3  # seconds for the emptied window to be off the screen
 KEPT = 6  # the one shown, the ones on either side and a few passed; converted pictures kept for the next show (9 MB each on a 1920x1200 screen)
-# The brightest value of any color in a raw picture.
-PEAK = "import array,sys;a=array.array('I',open(sys.argv[1],'rb').read());print(max(max(v&1023,v>>10&1023,v>>20&1023) for v in set(a)))"
 FORCE = "GAMESCOPE_DEBUG_FORCE_HDR10_PQ_OUTPUT"  # gamescope's switch for HDR output without an HDR game
 SHOWING = "CAPTUREHDR_HDR_VIEW"  # for other programs: the HDR window is up
 BRIGHTNESS = "GAMESCOPE_SDR_ON_HDR_CONTENT_BRIGHTNESS"  # nits, as the bits of a float
@@ -133,25 +130,27 @@ class HdrView:
                 return
         self.hide()
 
-    def show(self, source: str, is_hdr: bool) -> None:
-        """Does nothing when a later request overtakes this one. A picture already on screen is replaced in place."""
+    def show(self, source: str, is_hdr: bool, mode: int = 0) -> list:
+        """Does nothing when a later request overtakes this one. A picture already on screen is replaced in place.
+        Returns an HDR picture's measures (see hdr_window.py), else nothing."""
         turn = self._next()
         with self.window_lock:
             if turn != self.asked:
-                return
+                return []
             try:
                 raw, width, height = self.prepare(source, is_hdr)
                 with self.state_lock:
                     if turn != self.asked:
-                        return
+                        return []
                     self._signal(True)  # before the picture is up, to give others time to step aside
-                self._tell(self._window(), "show %d %d %d %s" % (not is_hdr, width, height, raw), "shown")
+                answer = self._tell(self._window(), "show %d %d %d %d %s" % (not is_hdr, mode, width, height, raw), "shown")
                 with self.state_lock:
                     if turn == self.asked:
                         self._force_output()  # in the viewer it is already; only now, so that a change shows the picture
+                return [float(value) for value in answer.split()[1:]]
             except Exception:
                 if turn != self.asked:
-                    return  # it failed because it was hidden meanwhile
+                    return []  # it failed because it was hidden meanwhile
                 self.hide()
                 raise
 
@@ -182,24 +181,6 @@ class HdrView:
         with self.convert_lock:
             if turn == self.asked:
                 self.prepare(source, is_hdr)
-
-    def measure(self, source: str, is_hdr: bool) -> tuple:
-        """An HDR picture's brightest in nits (0 for SDR), and the waveform of its brightness as a data URL."""
-        raw, width, height = self.prepare(source, is_hdr)
-        peak = 0
-        if is_hdr:
-            code = int(convert.run([PYTHON, "-I", "-c", PEAK, raw])) / 1023
-            power = code ** (1 / 78.84375)
-            peak = round(10000 * (max(power - 0.8359375, 0) / (18.8515625 - 18.6875 * power)) ** (1 / 0.1593017578125))
-        matrix = "bt2020" if is_hdr else "bt709"
-        graph = convert.run([
-            "ffmpeg", "-hide_banner", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "x2bgr10le", "-s", "%dx%d" % (width, height),
-            "-i", raw, "-vf",
-            "scale=640:400:flags=neighbor:out_color_matrix=%s:out_range=pc,format=yuv444p10le," % matrix
-            + "waveform=components=1:intensity=0.2:graticule=none,extractplanes=y,scale=632:320:out_range=pc,format=gray",
-            "-frames:v", "1", "-c:v", "png", "-f", "image2pipe", "-",
-        ])
-        return peak, "data:image/png;base64," + base64.b64encode(graph).decode()
 
     def hide(self) -> None:
         """Empties the window (ends it, when none is to wait), and puts the screen back unless the viewer goes on.
@@ -301,8 +282,8 @@ class HdrView:
         self._tell(process, None, "ready")
         return process
 
-    def _tell(self, process: subprocess.Popen, line: Optional[str], word: str) -> None:
-        """Sends the window a line, if any, and waits for its answer."""
+    def _tell(self, process: subprocess.Popen, line: Optional[str], word: str) -> str:
+        """Sends the window a line, if any, and waits for its answer, which is returned."""
         if line is not None:
             process.stdin.write((line + "\n").encode())
             process.stdin.flush()
@@ -311,7 +292,7 @@ class HdrView:
         try:
             for answer in iter(process.stdout.readline, b""):
                 if answer.startswith(word.encode()):
-                    return
+                    return answer.decode()
         finally:
             watchdog.cancel()
         with open(self.log, encoding="utf-8", errors="replace") as log:
