@@ -8,6 +8,9 @@ export function callable<_Args extends unknown[], Result>(name: string) {
 
 export const toaster = { toast: (data: { title: string; body: string }) => console.info("[preview] toast:", data.title, data.body) };
 
+export const addEventListener = (_event: string, listener: (...args: any[]) => void) => listener;
+export const removeEventListener = (_event: string, _listener: (...args: any[]) => void) => {};
+
 export function definePlugin<T>(factory: () => T): T {
   return factory();
 }

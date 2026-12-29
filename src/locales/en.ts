@@ -17,6 +17,7 @@ export const en = {
   viewerTitle: "Screenshots",
   gameFilter: "Game",
   allGames: "All",
+  devShots: "Development",
   previous: "Previous",
   next: "Next",
   count: "{n} files",

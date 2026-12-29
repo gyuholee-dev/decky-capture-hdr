@@ -80,6 +80,7 @@ export interface Settings {
 export interface Shot {
   id: string;
   game: string;
+  dev?: boolean; // taken by the development command
   takenAt: number; // milliseconds since the epoch
   width: number;
   height: number;
@@ -107,6 +108,7 @@ export const resetSettings = callable<[], Settings>("reset_settings");
 export const listShots = callable<[], Shot[]>("list_shots");
 export const capture = callable<[string], Captured | null>("capture");
 export const focusedApp = callable<[], number>("focused_app"); // the app on the screen, under any menus
+export const devNamed = callable<[request: string, name: string], void>("dev_named"); // answers the event "dev_name"
 export const getImage = callable<[string], string>("get_image");
 // The numbers are shares of the screen to leave see-through: top, bottom, right, and a box (left, top, right,
 // bottom edge) for what the page draws itself. Returns what went wrong, if anything.

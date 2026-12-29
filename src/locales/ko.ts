@@ -19,6 +19,7 @@ export const ko: Strings = {
   viewerTitle: "스크린샷",
   gameFilter: "게임",
   allGames: "전체",
+  devShots: "개발",
   previous: "이전",
   next: "다음",
   count: "{n}개",

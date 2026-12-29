@@ -15,6 +15,11 @@ export function Card({ shot, cursor, onOpen }: { shot: Shot; cursor: boolean; on
     <Focusable {...here} onActivate={onOpen} onClick={onOpen} style={{ background: "#1c2027", borderRadius: 4, overflow: "hidden", cursor: "pointer" }}>
       <div style={{ position: "relative", aspectRatio: "16 / 10", background: "#000" }}>
         <img src={shot.url} loading="lazy" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
+        {shot.dev && (
+          <div style={{ position: "absolute", top: 8, left: 8, display: "flex" }}>
+            <Badge text="DEV" background="#1a9fff" color="#fff" />
+          </div>
+        )}
         <div style={{ position: "absolute", top: 8, right: 8, display: "flex", gap: 4 }}>
           <Badge text={shot.format.toUpperCase()} background="rgba(0, 0, 0, 0.7)" color="#fff" />
           {shot.hdr && <Badge text="HDR" background="#f5c542" color="#000" />}

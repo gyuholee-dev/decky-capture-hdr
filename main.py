@@ -3,13 +3,14 @@ import os
 import pwd
 import re
 import sys
+import uuid
 
 import decky
 
 # Backend modules live in py_modules/, which Decky adds to the import path.
 sys.path.insert(0, os.path.join(decky.DECKY_PLUGIN_DIR, "py_modules"))
 
-from capturehdr import xscreen  # noqa: E402
+from capturehdr import devcommand, xscreen  # noqa: E402
 from capturehdr.hdr_view import HdrView  # noqa: E402
 from capturehdr.settings import Store  # noqa: E402
 from capturehdr.shots import Shots  # noqa: E402
@@ -43,6 +44,12 @@ class Plugin:
         )
         self.shots = Shots(decky.DECKY_PLUGIN_RUNTIME_DIR)
         self.hdr_view = HdrView(self.work_dir, self.runtime_dir)
+        self.names = {}  # the development command's questions to Steam's page, by request
+        self.dev_server = None
+        try:
+            self.dev_server = await devcommand.serve(self.runtime_dir, self._dev_capture)
+        except Exception:  # the plugin works without it
+            decky.logger.exception("Opening the development command failed")
         decky.logger.info("CaptureHDR backend loaded (user=%s)", decky.DECKY_USER)
 
     async def screen_ready(self, slider: float = -1.0):
@@ -65,6 +72,8 @@ class Plugin:
             decky.logger.exception("Restoring the screen brightness failed")
 
     async def _unload(self):
+        if self.dev_server:
+            self.dev_server.close()
         self.hdr_view.close()
         decky.logger.info("CaptureHDR backend unloading")
 
@@ -110,6 +119,30 @@ class Plugin:
             decky.logger.exception("Saving a screenshot failed")
             result["error"] = str(error)
         return result
+
+    async def _screen_name(self) -> str:
+        """The name of the app on the screen, as Steam's page knows it."""
+        request = uuid.uuid4().hex
+        answer = self.names[request] = asyncio.get_running_loop().create_future()
+        try:
+            await decky.emit("dev_name", request, await self.focused_app())
+            return await asyncio.wait_for(answer, 3)
+        except asyncio.TimeoutError:
+            raise RuntimeError("Steam's page did not name the app on the screen; give --game")
+        finally:
+            del self.names[request]
+
+    async def dev_named(self, request: str, name: str):
+        answer = self.names.get(request)
+        if answer and not answer.done():
+            answer.set_result(name)
+
+    async def _dev_capture(self, request: dict) -> dict:
+        settings = devcommand.apply(self.settings.load(), request.get("set") or {})
+        game = request.get("game") or await self._screen_name()
+        files = await in_thread(take, settings, game, self.shots, self.work_dir, self.runtime_dir, True)
+        decky.logger.info("Development capture: %s", ", ".join(files))
+        return {"ok": True, "files": files, "error": ""}
 
     async def list_shots(self):
         return await in_thread(self.shots.list)

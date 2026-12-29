@@ -20,6 +20,10 @@ const SORTS: Record<Sort, (a: Shot, b: Shot) => number> = {
   size: (a, b) => b.bytes - a.bytes,
 };
 
+// The filter's choice for what the development command took, which is listed under its game too. No game has this name.
+const DEV = "\u0000dev";
+const listed = (shot: Shot, game: string) => !game || (game === DEV ? !!shot.dev : shot.game === game);
+
 // The page of saved screenshots: the list, and over it the one that is open.
 export function Viewer() {
   const [shots, setShots] = useState<Shot[] | null>(null);
@@ -47,7 +51,7 @@ export function Viewer() {
     if (detail.button === GamepadButton.DIR_DOWN) toEnd(true);
     return true;
   };
-  const sorted = useMemo(() => (shots ?? []).filter((shot) => !game || shot.game === game).sort(SORTS[sort]), [shots, sort, game]);
+  const sorted = useMemo(() => (shots ?? []).filter((shot) => listed(shot, game)).sort(SORTS[sort]), [shots, sort, game]);
   const games = useMemo(() => [...new Set((shots ?? []).map((shot) => shot.game))].sort((a, b) => a.localeCompare(b)), [shots]);
 
   const deleted = useRef(new Set<string>());
@@ -55,7 +59,7 @@ export function Viewer() {
   const showRest = (list: Shot[]) => {
     const rest = list.filter((other) => !deleted.current.has(other.id));
     setShots(rest);
-    const left = rest.filter((other) => !game || other.game === game).length;
+    const left = rest.filter((other) => listed(other, game)).length;
     if (!left) setGame(""); // that was the game's last one
     setOpen((index) => (index === null || !left ? null : Math.min(index, left - 1)));
   };
@@ -95,7 +99,11 @@ export function Viewer() {
               <div style={{ width: 240, minWidth: 0 }}>
                 <Dropdown
                   strDefaultLabel={strings.gameFilter}
-                  rgOptions={[{ data: "", label: strings.allGames }, ...games.map((name) => ({ data: name, label: name }))]}
+                  rgOptions={[
+                    { data: "", label: strings.allGames },
+                    ...(shots?.some((shot) => shot.dev) ? [{ data: DEV, label: strings.devShots }] : []),
+                    ...games.map((name) => ({ data: name, label: name })),
+                  ]}
                   selectedOption={game}
                   onChange={(option) => {
                     setGame(option.data);

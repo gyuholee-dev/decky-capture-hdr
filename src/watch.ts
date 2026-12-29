@@ -1,11 +1,23 @@
-import { toaster } from "@decky/api";
+import { addEventListener, removeEventListener, toaster } from "@decky/api";
 
-import { capture, Captured, focusedApp } from "./api";
+import { capture, Captured, devNamed, focusedApp } from "./api";
 import { strings } from "./strings";
 
 // gamescope holds one screenshot request at a time, and a second one replaces it. Steam's own gets this long (three
 // frames at 60) to be taken before the plugin asks, or it would be lost.
 const AFTER_STEAM_MS = 50;
+
+// What a screenshot of this app is filed under. Steam itself (769) has no name of its own.
+const appName = (id: number): string => (window as any).appStore?.GetAppOverviewByAppID(id)?.display_name ?? "Steam";
+
+// The development command takes its own screenshots and asks Steam's page only what to file them under.
+export function answerDevCommand(): () => void {
+  const name = (request: string, app: number) => {
+    devNamed(request, appName(app));
+  };
+  addEventListener("dev_name", name);
+  return () => removeEventListener("dev_name", name);
+}
 
 // Saves the plugin's file for every screenshot Steam takes. Returns how to stop.
 export function watchScreenshots(): () => void {
@@ -21,8 +33,7 @@ export function watchScreenshots(): () => void {
     recent = [...recent.filter((time) => Date.now() - time < 5000), Date.now()];
     if (recent.length > 5) return null;
     const [id] = await Promise.all([focusedApp(), new Promise((resolve) => setTimeout(resolve, delay))]);
-    const game = steam.appStore?.GetAppOverviewByAppID(id)?.display_name ?? "Steam"; // Steam itself (769) has none
-    return capture(game);
+    return capture(appName(id));
   };
 
   const report = (result: Captured) => {

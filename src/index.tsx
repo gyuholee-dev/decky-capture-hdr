@@ -11,7 +11,7 @@ import { SettingsView } from "./settings-view";
 import { releaseOverlayState, sliderBrightness } from "./steam";
 import { useView } from "./view";
 import { Viewer, viewerRoute } from "./viewer";
-import { watchScreenshots } from "./watch";
+import { answerDevCommand, watchScreenshots } from "./watch";
 
 // The panel's body: the main view, or the settings view in its place.
 function Content() {
@@ -22,6 +22,7 @@ export default definePlugin(() => {
   routerHook.addRoute(viewerRoute, () => <Viewer />, { exact: true });
   routerHook.addRoute(infoRoute, () => <InfoPage />, { exact: true });
   const stopWatching = watchScreenshots();
+  const stopAnswering = answerDevCommand();
   sliderBrightness().then(screenReady);
   return {
     name: "CaptureHDR",
@@ -30,6 +31,7 @@ export default definePlugin(() => {
     icon: <PluginIcon />,
     onDismount() {
       stopWatching();
+      stopAnswering();
       releaseOverlayState();
       routerHook.removeRoute(viewerRoute);
       routerHook.removeRoute(infoRoute);

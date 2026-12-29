@@ -60,14 +60,14 @@ def _encode(
     return convert.to_png(sdr_source, out, preset, options, fields)
 
 
-def take(settings: dict, game: str, shots: Shots, work_root: str, runtime_dir: str) -> List[str]:
-    """Returns the paths of the saved files."""
+def take(settings: dict, game: str, shots: Shots, work_root: str, runtime_dir: str, dev: bool = False) -> List[str]:
+    """Returns the paths of the saved files. `dev` marks them as taken by the development command."""
     os.makedirs(work_root, exist_ok=True)
     work = tempfile.mkdtemp(dir=work_root)
     claimed: List[str] = []
     saved: List[str] = []
     try:
-        _take(settings, safe_name(game), shots, work, runtime_dir, claimed, saved)
+        _take(settings, safe_name(game), shots, work, runtime_dir, claimed, saved, dev)
         return saved
     finally:
         for path in claimed:
@@ -79,7 +79,7 @@ def take(settings: dict, game: str, shots: Shots, work_root: str, runtime_dir: s
 
 
 def _take(
-    settings: dict, game: str, shots: Shots, work: str, runtime_dir: str, claimed: List[str], saved: List[str]
+    settings: dict, game: str, shots: Shots, work: str, runtime_dir: str, claimed: List[str], saved: List[str], dev: bool
 ) -> None:
     """Fills `claimed` with the names it takes and `saved` with the files it has listed."""
     preset = settings["presets"][settings["preset"]]
@@ -141,6 +141,7 @@ def _take(
             {
                 "id": identifier,
                 "game": game,
+                **({"dev": True} if dev else {}),
                 "takenAt": int(now * 1000),
                 "width": size[0],
                 "height": size[1],
