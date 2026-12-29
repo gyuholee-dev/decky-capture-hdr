@@ -81,6 +81,17 @@ class Layer:
         self.x.XFree(data)
         return values
 
+    def words(self, window: int, name: bytes) -> List[bytes]:
+        """The strings of a text property such as WM_CLASS."""
+        kind, form, count, left, data = c_ulong(), c_int(), c_ulong(), c_ulong(), c_void_p()
+        status = self.x.XGetWindowProperty(
+            self.display, window, self.atom(name), 0, 1024, 0, 0, byref(kind), byref(form), byref(count), byref(left), byref(data))
+        if status or not data.value:
+            return []
+        found = ctypes.string_at(data, count.value).split(b"\0") if form.value == 8 else []
+        self.x.XFree(data)
+        return found
+
     def set(self, window: int, name: bytes, values: List[int]) -> None:
         data = (c_long * len(values))(*values)
         self.x.XChangeProperty(self.display, window, self.atom(name), CARDINAL, 32, 0, byref(data), len(values))
@@ -89,13 +100,14 @@ class Layer:
         self.x.XDeleteProperty(self.display, window, self.atom(name))
 
     def find_steam(self) -> int:
-        """Steam's page on :0: its widest window."""
+        """Steam's page on :0: the widest window of Steam's own. Another program's overlay may carry Steam's app id
+        and marks too, so the window's class has to be Steam's."""
         root, parent, children, count = c_ulong(), c_ulong(), POINTER(c_ulong)(), c_uint()
         if not self.x.XQueryTree(self.display, self.root, byref(root), byref(parent), byref(children), byref(count)):
             return 0
         found, widest = 0, 0
         for window in children[:count.value]:
-            if self.get(window, b"STEAM_GAME") != [STEAM] or not self.get(window, b"STEAM_OVERLAY"):
+            if self.get(window, b"STEAM_GAME") != [STEAM] or not self.get(window, b"STEAM_OVERLAY") or b"steam" not in self.words(window, b"WM_CLASS"):
                 continue
             x, y, width, height, border, depth = c_int(), c_int(), c_uint(), c_uint(), c_uint(), c_uint()
             if self.x.XGetGeometry(self.display, window, byref(root), byref(x), byref(y), byref(width), byref(height),
