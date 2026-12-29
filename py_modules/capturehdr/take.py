@@ -10,7 +10,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Callable, List, Optional, Set, Tuple
 
-from . import convert, gamescope, hdr, look, overlays
+from . import convert, framebuffer, gamescope, hdr, look, overlays
 from .shots import Shots
 
 _capturing = threading.Lock()  # captures follow one another; the conversions may overlap
@@ -85,7 +85,8 @@ def _take(
     preset = settings["presets"][settings["preset"]]
     options = settings["options"]
     extension = preset["format"]
-    kind = gamescope.GAME if options["captureArea"] == "game" else gamescope.SCREEN
+    area = options["captureArea"]
+    kind = {"game": gamescope.GAME, "framebuffer": gamescope.SCREEN_BUFFER}.get(area, gamescope.SCREEN)
     capture = os.path.join(work, "hdr.avif")
     sdr_source = os.path.join(work, "sdr.png")
     wide = os.path.join(work, "wide.png")  # 16 bit, decoded once
@@ -93,18 +94,30 @@ def _take(
 
     with _capturing:
         now = time.time()
-        if options["captureArea"] == "clean":
+        # The screen's buffer is read by how the screen is driven at the moment of the capture.
+        in_buffer = area == "framebuffer"
+        hdr_screen = in_buffer and framebuffer.hdr_screen(runtime_dir)
+        if area == "clean":
             with overlays.hidden() as show_again:
                 gamescope.capture(capture, kind, runtime_dir, sent=show_again)
         else:
             gamescope.capture(capture, kind, runtime_dir)
-        table = look.current(runtime_dir)  # as it was at the moment of the capture
-    primaries, transfer, light = convert.avif_colors(capture)
-    is_hdr = transfer == convert.PQ
-    if is_hdr:
-        light = hdr.decode(capture, table, wide, work)
-    elif extension == "avif":
-        convert.decode_avif(capture, wide, 16)
+        # The screen's buffer has the color table in it already.
+        table = "" if in_buffer else look.current(runtime_dir)  # as it was at the moment of the capture
+    if in_buffer and not hdr_screen:
+        tagged = os.path.join(work, "sdr.avif")
+        hdr.tag_screen(capture, tagged, work)
+        capture = tagged
+    if hdr_screen:
+        primaries, transfer, is_hdr = 9, convert.PQ, True  # BT.2020 PQ, whatever the file says
+        light = hdr.decode_screen(capture, wide, work)
+    else:
+        primaries, transfer, light = convert.avif_colors(capture)
+        is_hdr = transfer == convert.PQ
+        if is_hdr:
+            light = hdr.decode(capture, table, wide, work)
+        elif extension == "avif":
+            convert.decode_avif(capture, wide, 16)
 
     folder = os.path.join(settings["folder"], game) if options["gameFolders"] else settings["folder"]
     os.makedirs(folder, exist_ok=True)

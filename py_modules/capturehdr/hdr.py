@@ -45,6 +45,34 @@ def decode(source: str, table: str, wide: str, work: str) -> Tuple[int, int]:
     return light
 
 
+def decode_screen(source: str, wide: str, work: str) -> Tuple[int, int]:
+    """decode() for a capture of the screen's buffer while the screen is in HDR. Its values are the PQ signal as
+    sent, with everything gamescope does to it on the way, and they are saved as they are."""
+    flat = os.path.join(work, "screen.png")
+    convert.decode_avif(source, flat, 16)
+    convert.rewrite(flat, _untagged)  # ffmpeg refuses the capture's reserved color primaries
+    return decode(flat, "", wide, work)
+
+
+def tag_screen(source: str, out: str, work: str) -> None:
+    """A capture of the screen's buffer of an SDR screen as an AVIF that says it is sRGB, lossless."""
+    flat = os.path.join(work, "screen.png")
+    convert.decode_avif(source, flat, 16)
+    convert.rewrite(flat, _untagged)
+    convert.run(["avifenc", "--lossless", "-d", "10", "--cicp", "1/13/0", flat, out])
+
+
+def _untagged(data: bytes) -> bytes:
+    """The PNG without anything that says what its colors are."""
+    out, at = bytearray(data[:8]), 8
+    while at < len(data):
+        end = at + 12 + struct.unpack_from(">I", data, at)[0]
+        if data[at + 4 : at + 8] not in (b"iCCP", b"sRGB", b"gAMA", b"cHRM", b"cICP", b"cLLI"):
+            out += data[at:end]
+        at = end
+    return bytes(out)
+
+
 def _linear() -> str:
     """ffmpeg's expression for a 16 bit PQ value as linear light, 65535 being 10000 nits."""
     encoded = "pow(val/65535,1/78.84375)"

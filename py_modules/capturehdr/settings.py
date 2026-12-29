@@ -10,7 +10,7 @@ PRESET_DEFAULTS = [
     {"format": "png", "quality": 100, "avifQuality": 90, "compression": 6, "size": 100},  # custom
 ]
 FORMATS = ("jpg", "png", "avif")
-CAPTURE_AREAS = ("game", "screen", "clean")  # "clean": the screen without its overlays
+CAPTURE_AREAS = ("game", "screen", "clean", "framebuffer")  # "clean": the screen without its overlays; "framebuffer": for development, not offered in the settings
 TONE_MAPPERS = ("bt.2446a", "bt.2390", "spline", "mobius", "hable")  # names of libplacebo
 
 OPTION_DEFAULTS = {

@@ -26,7 +26,7 @@ export const PRESET_DEFAULTS: Preset[] = [
 
 // The values of the settings page: they apply to every preset.
 export interface Options {
-  captureArea: "game" | "screen" | "clean"; // the game's own picture, what the screen shows, or that without overlays
+  captureArea: "game" | "screen" | "clean" | "framebuffer"; // the game's own picture, what the screen shows, that without overlays, or the screen's buffer
   toneMapper: "bt.2446a" | "bt.2390" | "spline" | "mobius" | "hable"; // how HDR becomes SDR
   fileName: "time" | "game";
   gameFolders: boolean;

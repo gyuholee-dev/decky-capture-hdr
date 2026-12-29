@@ -20,6 +20,7 @@ from typing import Callable, Optional
 
 GAME = 1  # the game's picture only, at its own resolution
 SCREEN = 3  # what the screen shows: scaled and filtered, with whatever is drawn over the game
+SCREEN_BUFFER = 4  # the very pixels sent to the screen, tagged as sRGB with no primaries, also in HDR
 
 _TAKE_SCREENSHOT = 2  # request of gamescope_control
 _SCREENSHOT_TAKEN = 2  # event of gamescope_control
