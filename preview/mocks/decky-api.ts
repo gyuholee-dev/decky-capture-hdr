@@ -11,6 +11,9 @@ export const toaster = { toast: (data: { title: string; body: string }) => conso
 export const addEventListener = (_event: string, listener: (...args: any[]) => void) => listener;
 export const removeEventListener = (_event: string, _listener: (...args: any[]) => void) => {};
 
+// The mockup's menu is always open.
+export const useQuickAccessVisible = () => true;
+
 export function definePlugin<T>(factory: () => T): T {
   return factory();
 }
