@@ -7,7 +7,7 @@ import os
 import shutil
 import threading
 import uuid
-from typing import List, Optional
+from typing import List, Optional, Tuple
 
 from .settings import write_json
 
@@ -60,6 +60,15 @@ class Shots:
         entry = self._find(identifier)
         path = entry.get("hdrPath", "") if entry else ""
         return path if os.path.isfile(path) else ""
+
+    def source(self, identifier: str) -> Tuple[str, bool]:
+        """The file the viewer shows, and whether it is HDR: the HDR picture when there is one. ("", False) if gone."""
+        path = self.hdr_source(identifier)
+        if path:
+            return path, True
+        entry = self._find(identifier)
+        path = entry["path"] if entry else ""
+        return (path if os.path.isfile(path) else ""), False
 
     def add(self, entry: dict) -> None:
         with self.lock:

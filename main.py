@@ -125,28 +125,40 @@ class Plugin:
     async def get_image(self, identifier: str):
         return await in_thread(self.shots.image, identifier)
 
-    async def show_hdr(self, identifier: str, top: float = 0.0, bottom: float = 0.0, right: float = 0.0):
-        """Shows the screenshot in HDR over the whole screen. Returns what went wrong, or nothing."""
-        source = self.shots.hdr_source(identifier)
+    async def show_picture(self, identifier: str):
+        """Shows the screenshot over the whole screen, under Steam's page. Returns what went wrong, or nothing."""
+        source, hdr = self.shots.source(identifier)
         try:
             if not source:
-                raise RuntimeError("no HDR picture")
-            await in_thread(self.hdr_view.show, source, (top, bottom, right))
+                raise RuntimeError("no picture")
+            await in_thread(self.hdr_view.show, source, hdr)
             return ""
         except Exception as error:
-            decky.logger.exception("Showing a screenshot in HDR failed")
+            decky.logger.exception("Showing a screenshot failed")
             return str(error)
 
-    async def prepare_hdr(self, identifier: str):
-        """Converts an HDR screenshot ahead of time, so that full screen opens at once."""
-        source = self.shots.hdr_source(identifier)
+    async def prepare_picture(self, identifier: str):
+        """Converts a screenshot ahead of time, so that it is shown at once."""
+        source, hdr = self.shots.source(identifier)
         try:
             if source:
-                await in_thread(self.hdr_view.prepare, source)
+                await in_thread(self.hdr_view.prepare_ahead, source, hdr)
         except Exception:  # showing it will try again and say what is wrong
-            decky.logger.exception("Preparing a screenshot for HDR failed")
+            decky.logger.exception("Preparing a screenshot failed")
 
-    async def hide_hdr(self):
+    async def picture_info(self, identifier: str):
+        """What the info panel shows of a screenshot: its file, and its brightness measured."""
+        source, hdr = self.shots.source(identifier)
+        try:
+            if not source:
+                return None
+            peak, waveform = await in_thread(self.hdr_view.measure, source, hdr)
+            return {"file": os.path.basename(source), "peak": peak, "waveform": waveform}
+        except Exception:
+            decky.logger.exception("Measuring a screenshot failed")
+            return None
+
+    async def hide_picture(self):
         await in_thread(self.hdr_view.hide)
 
     async def delete_shot(self, identifier: str):

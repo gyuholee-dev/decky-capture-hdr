@@ -1,6 +1,6 @@
 // What the plugin reaches inside Steam for. None of this is declared by @decky/ui, and a Steam that works
 // differently is left as it is.
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 
 const focusedWindow = () => (window as any).SteamUIStore?.GetFocusedWindowInstance?.();
 
@@ -38,8 +38,8 @@ export function useShoulderHintsFirst(element: { current: Element | null }, prev
         if (!hint) continue;
         const later: HTMLElement[] = [];
         for (let other = hint.nextElementSibling!.nextElementSibling; other; other = other.nextElementSibling) later.push(other as HTMLElement);
-        const earlier = hint.previousElementSibling as HTMLElement | null;
-        if (earlier?.textContent) later.push(earlier); // an empty one is the space after Steam's menu hint
+        // An empty one is the space after Steam's menu hint: what lies before it stays.
+        for (let other = hint.previousElementSibling as HTMLElement | null; other?.textContent; other = other.previousElementSibling as HTMLElement | null) later.push(other);
         later.forEach((other) => (other.style.order = "1"));
         moved = later;
         return;
@@ -80,6 +80,85 @@ export function useHiddenSteamHeader(hidden: boolean) {
       });
       header.RecalculateValue();
     };
+  }, [hidden]);
+}
+
+// Lets what lies under Steam's page show through where `element` is: every element that holds it loses its
+// background, and what lies beside it is taken out of sight.
+export function useSeeThrough(element: { current: Element | null }, on: boolean) {
+  // Before the screen is painted: what lies beside the element would show for a frame otherwise.
+  useLayoutEffect(() => {
+    const own = element.current;
+    if (!on || !own) return;
+    const holders: Element[] = [];
+    for (let other = own.parentElement; other; other = other.parentElement) holders.push(other);
+    const beside = Array.from(own.parentElement?.children ?? []).filter((other) => other !== own);
+    const style = own.ownerDocument.createElement("style");
+    style.textContent = "[data-capturehdr-through]{background:transparent !important}[data-capturehdr-away]{opacity:0 !important;pointer-events:none !important}";
+    own.ownerDocument.head.appendChild(style);
+    holders.forEach((other) => other.setAttribute("data-capturehdr-through", ""));
+    beside.forEach((other) => other.setAttribute("data-capturehdr-away", ""));
+    return () => {
+      holders.forEach((other) => other.removeAttribute("data-capturehdr-through"));
+      beside.forEach((other) => other.removeAttribute("data-capturehdr-away"));
+      style.remove();
+    };
+  }, [on]);
+}
+
+// Steam gives its window one of a few states, the highest that anything asks for, and writes the layer values of the
+// screen as that state changes. Its volume bar asks for a low one, which changes the state of a plain page and back.
+// Asking for "overlay" while a picture is up, the state that lets what lies under the page show, keeps it where it
+// is: the volume bar, the side menus and toasts ask for nothing higher, so Steam writes nothing over the values.
+const OVERLAY_STATE = 2;
+const STATE_WISH = "CaptureHDR";
+
+// With a game running, that state also has Steam tell it that no overlay is over it, and what pauses a game goes by
+// that: the game would run again behind a picture. While the request stands, the game is told what a plain page tells
+// it. Returns what puts Steam's call back, and then says what Steam meant to say.
+function keepGameOverlay(store: any): () => void {
+  const system = (window as any).SteamClient?.System;
+  const notify = system?.NotifyGameOverlayStateChanged;
+  if (!notify) return () => {};
+  system.NotifyGameOverlayStateChanged = (_active: boolean, app: number) => notify.call(system, true, app);
+  return () => {
+    system.NotifyGameOverlayStateChanged = notify;
+    if (store.m_bLatestAppOverlayStateActive === false && store.m_nLatestAppID != null) notify.call(system, false, store.m_nLatestAppID);
+  };
+}
+
+let restoreGameOverlay: (() => void) | null = null;
+
+// Takes the request back, also one that an earlier run of the plugin left.
+export function releaseOverlayState() {
+  const store = focusedWindow()?.CompositionStateStore;
+  if (store?.m_mapCompostionRequestsDebugInfo?.has(STATE_WISH)) store.RemoveMinimumCompositionStateRequest(OVERLAY_STATE, STATE_WISH);
+  restoreGameOverlay?.();
+  restoreGameOverlay = null;
+}
+
+export function useOverlayState() {
+  useEffect(() => {
+    releaseOverlayState();
+    const store = focusedWindow()?.CompositionStateStore;
+    if (!store?.AddMinimumCompositionStateRequest) return;
+    restoreGameOverlay = keepGameOverlay(store);
+    store.AddMinimumCompositionStateRequest(OVERLAY_STATE, STATE_WISH);
+    return releaseOverlayState;
+  }, []);
+}
+
+// Takes Steam's button hints out of sight. They are the layer at 7000 that ends at the bottom of the screen.
+export function useHiddenSteamHints(element: { current: Element | null }, hidden: boolean) {
+  useEffect(() => {
+    const page = element.current?.ownerDocument;
+    const View = page?.defaultView;
+    if (!hidden || !page || !View) return;
+    const hints = Array.from(page.querySelectorAll<HTMLElement>("body div")).filter(
+      (other) => View.getComputedStyle(other).zIndex === "7000" && other.getBoundingClientRect().bottom >= View.innerHeight - 1,
+    );
+    hints.forEach((other) => (other.style.visibility = "hidden"));
+    return () => hints.forEach((other) => (other.style.visibility = ""));
   }, [hidden]);
 }
 

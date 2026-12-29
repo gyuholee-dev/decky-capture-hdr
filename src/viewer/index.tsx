@@ -82,7 +82,7 @@ export function Viewer() {
       <Focusable
         ref={page}
         onCancel={() => Navigation.NavigateBack()}
-        style={{ height: "100%", boxSizing: "border-box", overflowY: "auto", paddingTop: 40, scrollPaddingBottom: 40, background: "#0e141b" }}
+        style={{ height: "100%", boxSizing: "border-box", overflowY: "auto", paddingTop: 40, scrollPaddingTop: 48, scrollPaddingBottom: 40, background: "#0e141b" }}
       >
         {/* The list takes no cursor while a picture is over it. */}
         <Focusable {...({ childFocusDisabled: open !== null } as {})}>

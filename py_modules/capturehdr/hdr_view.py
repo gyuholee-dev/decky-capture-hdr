@@ -1,4 +1,4 @@
-"""Runs the HDR window (hdr_window.py) that shows one screenshot.
+"""Runs the HDR window (hdr_window.py) that shows one screenshot, an SDR one as well.
 
 Some panels are only driven in HDR while a game draws in HDR, and gamescope does not count an overlay window for
 that. So gamescope is told to drive the screen in HDR for as long as the window is up.
@@ -7,16 +7,16 @@ The screen blinks when it changes its mode. Standing by (the default), it is put
 and stays in it, and the window is made then too and waits, empty, until it is given a picture. Otherwise the screen
 is in HDR mode only while the viewer is open, and the window is made when a picture is shown.
 
-Steam raises its HDR brightness slider and the HDR gain only while gamescope says the app wants HDR, which it judges
-by the picture underneath, never by an overlay window. So that signal is raised too, and put back afterwards. The
-signal is gamescope's: it writes it only when its own judgement changes, for example when a stream comes back to the
-front, so what it wrote after us is left alone.
+The window lies under Steam's page as an app, so gamescope itself tells Steam that HDR is in use
+(GAMESCOPE_COLOR_APP_WANTS_HDR_FEEDBACK). That is not written here: gamescope writes it only when its own judgement
+changes, so a value put back later would stay.
 
 A program that colors the whole screen (a gamescope color table) would color the picture again. CAPTUREHDR_HDR_VIEW
 on the root window of :0 is 1 while the window is up, so such a program can step aside; it is removed afterwards.
 """
 from __future__ import annotations
 
+import base64
 import glob
 import hashlib
 import math
@@ -27,7 +27,7 @@ import tempfile
 import shutil
 import threading
 import time
-from typing import List, Optional
+from typing import Optional
 
 import decky
 
@@ -35,13 +35,14 @@ from . import convert, hdr, xscreen
 
 PYTHON = "/usr/bin/python3"  # the system's: Decky's own Python is a frozen program that cannot run a script
 WINDOW = os.path.join(os.path.dirname(__file__), "hdr_window.py")
-KEPT = 4  # converted pictures kept for the next show (9 MB each on a 1920x1200 screen)
-LIMIT = 600  # seconds: a window nobody closed must not cover the screen for ever
+OFF_SCREEN = 0.3  # seconds for the emptied window to be off the screen
+KEPT = 6  # the one shown, the ones on either side and a few passed; converted pictures kept for the next show (9 MB each on a 1920x1200 screen)
+# The brightest value of any color in a raw picture.
+PEAK = "import array,sys;a=array.array('I',open(sys.argv[1],'rb').read());print(max(max(v&1023,v>>10&1023,v>>20&1023) for v in set(a)))"
 FORCE = "GAMESCOPE_DEBUG_FORCE_HDR10_PQ_OUTPUT"  # gamescope's switch for HDR output without an HDR game
-WANTS = "GAMESCOPE_COLOR_APP_WANTS_HDR_FEEDBACK"  # what Steam reads to decide that HDR is in use
-OURS = ["1", "1"]  # WANTS as written here; gamescope writes one number, so its writes can be told apart
 SHOWING = "CAPTUREHDR_HDR_VIEW"  # for other programs: the HDR window is up
 BRIGHTNESS = "GAMESCOPE_SDR_ON_HDR_CONTENT_BRIGHTNESS"  # nits, as the bits of a float
+HDR_GAIN = "GAMESCOPE_HDR_INPUT_GAIN"  # what gamescope multiplies HDR pictures by, as the bits of a float
 CAN_HDR = "GAMESCOPE_DISPLAY_SUPPORTS_HDR"  # gamescope's word that it runs and its screen can show HDR
 
 
@@ -77,16 +78,15 @@ class HdrView:
         self.log = os.path.join(work_root, "hdr_window.log")
         # Markers of what is ours on the screen, as files so that a backend that ended badly can be cleared after.
         self.forced_marker = os.path.join(work_root, "hdr_forced")  # HDR output is forced by us
-        self.wanted_marker = os.path.join(work_root, "hdr_wanted")  # WANTS is raised by us; holds what it was
         self.shown_marker = os.path.join(work_root, "hdr_showing")  # SHOWING is set
 
         self.window_lock = threading.RLock()  # one conversation with the window at a time
-        self.convert_lock = threading.Lock()
+        self.convert_lock = threading.RLock()
         self.state_lock = threading.Lock()  # the fields below and the screen's properties
         self.process: Optional[subprocess.Popen] = None
         self.size: Optional[tuple] = None  # the screen's width and height
         self.asked = 0  # counts show and hide requests: an older show gives up
-        self.viewing = False  # the viewer is open: Steam is told that HDR is wanted
+        self.viewing = False  # the viewer is open
         self.standby = False  # the screen stays in HDR mode and the window waits
 
     # --- what the plugin asks for ---------------------------------------------------------------------------
@@ -129,56 +129,77 @@ class HdrView:
         """Brings the screen in line with self.viewing, which the caller has just set."""
         with self.state_lock:
             if self.viewing:
-                self._force()
+                self._force_output()
                 return
         self.hide()
 
-    def show(self, source: str, holes: tuple = (0.0, 0.0, 0.0)) -> None:
+    def show(self, source: str, is_hdr: bool) -> None:
         """Does nothing when a later request overtakes this one. A picture already on screen is replaced in place."""
         turn = self._next()
         with self.window_lock:
             if turn != self.asked:
                 return
             try:
-                raw = self.prepare(source)
+                raw, width, height = self.prepare(source, is_hdr)
                 with self.state_lock:
                     if turn != self.asked:
                         return
                     self._signal(True)  # before the picture is up, to give others time to step aside
-                self._tell(self._window(), "%f %f %f %s" % (holes + (raw,)), "shown")
+                self._tell(self._window(), "show %d %d %d %s" % (not is_hdr, width, height, raw), "shown")
                 with self.state_lock:
                     if turn == self.asked:
-                        self._force()  # in the viewer it is already; only now, so that a change shows the picture
+                        self._force_output()  # in the viewer it is already; only now, so that a change shows the picture
             except Exception:
                 if turn != self.asked:
                     return  # it failed because it was hidden meanwhile
                 self.hide()
                 raise
-            closing = threading.Timer(LIMIT, lambda: turn == self.asked and self.hide())
-            closing.daemon = True
-            closing.start()
 
-    def prepare(self, source: str) -> str:
-        """Converts the picture to the screen's pixels, once. Returns the file."""
+    def prepare(self, source: str, is_hdr: bool) -> tuple:
+        """Converts the picture to the window's pixels, once. Returns the file, its width and its height."""
         with self.convert_lock:
-            if not self.size:
-                answer = convert.run([PYTHON, WINDOW, "size"], env=self._window_environment())
-                self.size = tuple(int(n) for n in answer.split())
-            key = "%s %d %dx%d" % ((source, os.stat(source).st_mtime_ns) + self.size)
-            raw = os.path.join(self.cache, hashlib.sha1(key.encode()).hexdigest() + ".raw")
-            if os.path.exists(raw):
+            key = "%s %d" % (source, os.stat(source).st_mtime_ns)
+            start = os.path.join(self.cache, hashlib.sha1(key.encode()).hexdigest())
+            for raw in glob.glob(start + "-*x*.raw"):
                 os.utime(raw)
-                return raw
+                width, height = raw[len(start) + 1 : -len(".raw")].split("x")
+                return raw, int(width), int(height)
             os.makedirs(self.cache, exist_ok=True)
             work = tempfile.mkdtemp(dir=self.work_root)
             try:
-                made = os.path.join(work, "screen.raw")
-                self._to_screen_pixels(source, made, work)
+                made = os.path.join(work, "picture.raw")
+                width, height = self._to_window_pixels(source, is_hdr, made, work)
+                raw = "%s-%dx%d.raw" % (start, width, height)
                 os.replace(made, raw)
             finally:
                 shutil.rmtree(work, ignore_errors=True)
             self._trim_cache()
-            return raw
+            return raw, width, height
+
+    def prepare_ahead(self, source: str, is_hdr: bool) -> None:
+        """prepare(), given up when another picture has been asked for meanwhile: that one is not to wait."""
+        turn = self.asked
+        with self.convert_lock:
+            if turn == self.asked:
+                self.prepare(source, is_hdr)
+
+    def measure(self, source: str, is_hdr: bool) -> tuple:
+        """An HDR picture's brightest in nits (0 for SDR), and the waveform of its brightness as a data URL."""
+        raw, width, height = self.prepare(source, is_hdr)
+        peak = 0
+        if is_hdr:
+            code = int(convert.run([PYTHON, "-I", "-c", PEAK, raw])) / 1023
+            power = code ** (1 / 78.84375)
+            peak = round(10000 * (max(power - 0.8359375, 0) / (18.8515625 - 18.6875 * power)) ** (1 / 0.1593017578125))
+        matrix = "bt2020" if is_hdr else "bt709"
+        graph = convert.run([
+            "ffmpeg", "-hide_banner", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "x2bgr10le", "-s", "%dx%d" % (width, height),
+            "-i", raw, "-vf",
+            "scale=640:400:flags=neighbor:out_color_matrix=%s:out_range=pc,format=yuv444p10le," % matrix
+            + "waveform=components=1:intensity=0.2:graticule=none,extractplanes=y,scale=632:320:out_range=pc,format=gray",
+            "-frames:v", "1", "-c:v", "png", "-f", "image2pipe", "-",
+        ])
+        return peak, "data:image/png;base64," + base64.b64encode(graph).decode()
 
     def hide(self) -> None:
         """Empties the window (ends it, when none is to wait), and puts the screen back unless the viewer goes on.
@@ -189,13 +210,16 @@ class HdrView:
         with self.window_lock:
             if turn != self.asked:
                 return  # a newer request has the window
-            if self.standby and self._running():
+            if self._running():
                 try:
-                    self._tell(self.process, "blank", "shown")
+                    self._tell(self.process, "blank", "shown")  # it gives up its place under Steam's page
                 except (OSError, RuntimeError):
                     self._kill()
-            else:
+            if not (self.standby and self._running()):
                 self._kill()
+                self._restore()
+            if os.path.exists(self.shown_marker):
+                time.sleep(OFF_SCREEN)  # who lifted a color adjustment for the picture is not to put it back onto it
             with self.state_lock:
                 if turn == self.asked:
                     self._signal(False)
@@ -207,6 +231,7 @@ class HdrView:
         self.standby = self.viewing = False
         self._next()
         self._kill()
+        self._restore()
         with self.state_lock:
             self._signal(False)
             self._release()
@@ -218,11 +243,6 @@ class HdrView:
 
     def _is_set(self, name: str) -> bool:
         return self._xprop(name).strip().endswith("= 1")
-
-    def _values(self, name: str) -> List[str]:
-        """The numbers of a property; none when it is not there."""
-        _, found, values = self._xprop(name).partition("=")
-        return [value.strip() for value in values.split(",")] if found else []
 
     def _set(self, name: str, value: str = "1") -> None:
         self._xprop("-f", name, "32c", "-set", name, value)
@@ -239,23 +259,8 @@ class HdrView:
             self._mark(self.forced_marker)
             self._set(FORCE)
 
-    def _force(self) -> None:
-        """HDR mode, and Steam told that HDR is wanted. Call with self.state_lock held."""
-        self._force_output()
-        found = self._values(WANTS)
-        if found != OURS:  # gamescope's word, the one to put back
-            self._mark(self.wanted_marker, "1" if found == ["1"] else "0")
-        self._set(WANTS, ",".join(OURS))
-
     def _release(self) -> None:
-        """Puts back what Steam reads, and gives the screen back unless it is to wait in HDR mode. Call with
-        self.state_lock held."""
-        if os.path.exists(self.wanted_marker):
-            with open(self.wanted_marker, encoding="ascii") as handle:
-                before = handle.read().strip()
-            if self._values(WANTS) == OURS:  # else gamescope has said something newer
-                self._set(WANTS, before or "0")
-            os.remove(self.wanted_marker)
+        """Gives the screen back unless it is to wait in HDR mode. Call with self.state_lock held."""
         if os.path.exists(self.forced_marker) and not self.standby:
             self._xprop("-remove", FORCE)
             os.remove(self.forced_marker)
@@ -312,6 +317,13 @@ class HdrView:
         with open(self.log, encoding="utf-8", errors="replace") as log:
             raise RuntimeError("the HDR window stopped: %s" % log.read().strip()[-300:])
 
+    def _restore(self) -> None:
+        """Clears what a window that ended without giving up its place left on the screen."""
+        try:
+            subprocess.run([PYTHON, WINDOW, "restore"], env=self._window_environment(), timeout=10, check=True, capture_output=True)
+        except (OSError, subprocess.SubprocessError):
+            decky.logger.exception("Restoring the screen's layers failed")
+
     def _kill(self) -> None:
         with self.state_lock:
             process, self.process = self.process, None
@@ -321,21 +333,18 @@ class HdrView:
 
     # --- the pictures ---------------------------------------------------------------------------------------
 
-    def _to_screen_pixels(self, source: str, out: str, work: str) -> None:
-        """A raw picture of the screen's size, the screenshot fitted into it."""
-        width, height = self.size
-        fit = "scale=%d:%d:force_original_aspect_ratio=decrease:flags=lanczos,pad=%d:%d:-1:-1:black" % (width, height, width, height)
-        output = ["-vf", fit, "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "x2bgr10le", out]
-        input_format: list = []
-        if source.endswith(".jpg"):
-            pixels = os.path.join(work, "pixels.raw")
-            size = "%dx%d" % hdr.decode_jpg(source, pixels)
-            input_format, source = ["-f", "rawvideo", "-pix_fmt", "x2bgr10le", "-s", size], pixels
-        elif source.endswith(".avif"):
+    def _to_window_pixels(self, source: str, is_hdr: bool, out: str, work: str) -> tuple:
+        """A raw picture of the screenshot in its own size. Returns that size."""
+        if is_hdr and source.endswith(".jpg"):
+            return hdr.decode_jpg(source, out)
+        if source.endswith(".avif"):
             decoded = os.path.join(work, "decoded.png")
-            convert.decode_avif(source, decoded, 16)
+            convert.decode_avif(source, decoded, 16 if is_hdr else 8)
             source = decoded
-        convert.ffmpeg(source, *output, input_format=input_format)
+        size = convert.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=p=0:s=x", source])
+        convert.ffmpeg(source, "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "x2bgr10le", out)
+        width, height = size.decode().split()[0].split("x")[:2]
+        return int(width), int(height)
 
     def _trim_cache(self) -> None:
         kept = sorted((os.path.join(self.cache, n) for n in os.listdir(self.cache)), key=os.path.getmtime, reverse=True)

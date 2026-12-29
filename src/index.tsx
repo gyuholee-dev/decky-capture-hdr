@@ -8,7 +8,7 @@ import { PluginIcon } from "./icons";
 import { InfoPage, infoRoute } from "./info-page";
 import { Panel } from "./panel";
 import { SettingsView } from "./settings-view";
-import { sliderBrightness } from "./steam";
+import { releaseOverlayState, sliderBrightness } from "./steam";
 import { useView } from "./view";
 import { Viewer, viewerRoute } from "./viewer";
 import { watchScreenshots } from "./watch";
@@ -30,6 +30,7 @@ export default definePlugin(() => {
     icon: <PluginIcon />,
     onDismount() {
       stopWatching();
+      releaseOverlayState();
       routerHook.removeRoute(viewerRoute);
       routerHook.removeRoute(infoRoute);
     },

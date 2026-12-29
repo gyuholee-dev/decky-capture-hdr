@@ -31,6 +31,8 @@ export const en = {
   select: "Select",
   show: "Show",
   hide: "Hide",
+  details: "Info",
+  peak: "peak",
   hdrFailed: "Could not show in HDR",
   removeTitle: "Delete screenshot",
   removeDescription: "This file will be deleted. Steam's own screenshot stays.",

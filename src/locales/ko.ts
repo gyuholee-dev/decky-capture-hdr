@@ -33,6 +33,8 @@ export const ko: Strings = {
   select: "선택",
   show: "표시",
   hide: "숨기기",
+  details: "정보",
+  peak: "최대",
   hdrFailed: "HDR 표시에 실패했습니다",
   removeTitle: "스크린샷 삭제",
   removeDescription: "이 파일을 삭제합니다. Steam의 스크린샷은 남습니다.",

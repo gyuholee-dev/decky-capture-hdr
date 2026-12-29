@@ -1,25 +1,34 @@
 """Shows HDR pictures over the whole screen in Game Mode.
 
 Steam's own pages are SDR, so an HDR screenshot needs a window of its own: an X11 window with an HDR10 Vulkan
-swapchain (through gamescope's WSI layer), marked as an external overlay so gamescope draws it above Steam. The
-window takes no input; whoever starts it keeps handling the buttons.
+swapchain (through gamescope's WSI layer). It lies under Steam's page (layer.py), so that Steam's menus, its volume
+bar and the plugin's own page are over the picture. The window takes no input.
 
-Run as a program with the system's python3. It first answers "ready WIDTH HEIGHT" with the screen's size, then reads "TOP BOTTOM RIGHT PATH"
-lines: the shares of the screen to leave see-through and the path of a raw picture (WIDTH x HEIGHT pixels, ffmpeg's
-x2bgr10le with PQ BT.2020 values). It shows the picture of each such line and answers "shown". The line "blank" empties the window, which then waits out of sight (it is
-fully transparent until the first picture too). It ends when standard input closes.
+Run as a program with the system's python3. It first answers "ready WIDTH HEIGHT" with the screen's size, then reads
+one command a line:
+  show SDR WIDTH HEIGHT PATH   the raw picture at PATH (ffmpeg's x2bgr10le), fitted to the screen. SDR is 1 for an
+      SDR picture, 0 for an HDR one (PQ BT.2020 values). Answers "shown".
+  blank                        gives up the place under Steam and waits out of sight. Answers "shown".
+It is fully transparent until the first picture too, and ends when standard input closes. view.spv does the drawing.
+With the argument "restore" it only clears what a window that ended badly left on the screen.
 """
 from __future__ import annotations
 
 import ctypes
+import os
+import select
 import sys
 from ctypes import POINTER, byref, c_char_p, c_float, c_int, c_long, c_uint32, c_uint64, c_ulong, c_void_p
+
+import layer  # beside this file, which is run as a program
 
 u32, u64, ptr = c_uint32, c_uint64, c_void_p
 
 FORMAT_A2B10G10R10 = 64
 COLOR_SPACE_HDR10_ST2084 = 1000104008
 LAYOUT_UNDEFINED, LAYOUT_TRANSFER_DST, LAYOUT_PRESENT = 0, 7, 1000001002
+STORAGE_BUFFER, COMPUTE = 7, 0x20
+SHADER = os.path.join(os.path.dirname(__file__), "view.spv")
 
 
 def struct(name, *fields):
@@ -63,6 +72,26 @@ SubmitInfo = info("SubmitInfo", 4, ("waitCount", u32), ("waits", ptr), ("stages"
 PresentInfo = info("PresentInfo", 1000001001, ("waitCount", u32), ("waits", ptr), ("swapchainCount", u32), ("swapchains", POINTER(u64)), ("indices", POINTER(u32)), ("results", ptr))
 
 
+ShaderInfo = info("ShaderInfo", 16, ("flags", u32), ("size", ctypes.c_size_t), ("code", ptr))
+Binding = struct("Binding", ("binding", u32), ("type", u32), ("count", u32), ("stages", u32), ("samplers", ptr))
+SetLayoutInfo = info("SetLayoutInfo", 32, ("flags", u32), ("count", u32), ("bindings", ptr))
+PushRange = struct("PushRange", ("stages", u32), ("offset", u32), ("size", u32))
+LayoutInfo = info("LayoutInfo", 30, ("flags", u32), ("setCount", u32), ("sets", ptr), ("pushCount", u32), ("pushes", ptr))
+StageInfo = info("StageInfo", 18, ("flags", u32), ("stage", u32), ("module", u64), ("name", c_char_p), ("specialization", ptr))
+Stage = type(StageInfo())
+PipelineInfo = info("PipelineInfo", 29, ("flags", u32), ("stage", Stage), ("layout", u64), ("base", u64), ("baseIndex", c_int))
+PoolSize = struct("PoolSize", ("type", u32), ("count", u32))
+DescriptorPoolInfo = info("DescriptorPoolInfo", 33, ("flags", u32), ("maxSets", u32), ("sizeCount", u32), ("sizes", ptr))
+SetInfo = info("SetInfo", 34, ("pool", u64), ("count", u32), ("layouts", ptr))
+BufferRange = struct("BufferRange", ("buffer", u64), ("offset", u64), ("range", u64))
+Write = info("Write", 35, ("set", u64), ("binding", u32), ("element", u32), ("count", u32), ("type", u32), ("image", ptr), ("buffer", ptr), ("texel", ptr))
+MemoryBarrier = info("MemoryBarrier", 46, ("srcAccess", u32), ("dstAccess", u32))
+Push = struct(
+    "Push", ("screenWidth", c_int), ("screenHeight", c_int), ("width", c_int), ("height", c_int), ("x", c_float), ("y", c_float),
+    ("cos", c_float), ("sin", c_float), ("scale", c_float), ("nits", c_float),
+)
+
+
 CARDINAL = 6  # an X atom that is always the same
 
 
@@ -78,7 +107,7 @@ def open_display():
 
 
 class Window:
-    """The X11 window: as large as the screen, above Steam, without input, out of sight at first."""
+    """The X11 window: as large as the screen, without input, out of sight at first."""
 
     def __init__(self):
         self.x, self.display = x, display = open_display()
@@ -95,7 +124,7 @@ class Window:
         self.width, self.height = x.XDisplayWidth(display, 0), x.XDisplayHeight(display, 0)
         self.id = x.XCreateSimpleWindow(display, x.XDefaultRootWindow(display), 0, 0, self.width, self.height, 0, 0, 0)
         x.XStoreName(display, self.id, b"CaptureHDR HDR")
-        self._property(b"GAMESCOPE_EXTERNAL_OVERLAY", [1])
+        self._property(b"GAMESCOPE_EXTERNAL_OVERLAY", [1])  # until it is put under Steam's page
         # WM_HINTS with InputHint set and input false: the window never takes the keyboard focus.
         self._property(b"WM_HINTS", [1, 0, 0, 0, 0, 0, 0, 0, 0], kind=b"WM_HINTS")
         self.visible(False)
@@ -109,8 +138,7 @@ class Window:
         self.x.XChangeProperty(self.display, self.id, atom, type_atom, 32, 0, byref(data), len(values))
 
     def visible(self, value: bool) -> None:
-        """A window gamescope sees as fully transparent is not painted, and leaves the external overlay's place to
-        others (Steam's performance overlay)."""
+        """A window gamescope sees as fully transparent is not painted."""
         self._property(b"_NET_WM_WINDOW_OPACITY", [0xFFFFFFFF if value else 0])
         self.x.XSync(self.display, 0)
 
@@ -158,18 +186,19 @@ class Screen:
         self.images = (u64 * 16)()
         self.call("vkGetSwapchainImagesKHR", self.device, self.swapchain, byref(count), self.images)
 
-        size = width * height * 4
-        self.buffer = self.create("vkCreateBuffer", BufferInfo(size=size, usage=0x1), u64, self.device)
-        needed = Requirements()
-        vk.vkGetBufferMemoryRequirements(self.device, self.buffer, byref(needed))
-        properties = MemoryProperties()
-        vk.vkGetPhysicalDeviceMemoryProperties(physical, byref(properties))
-        kind = next(i for i in range(properties.typeCount) if needed.types >> i & 1 and properties.types[i].flags & 0x6 == 0x6)
-        memory = self.create("vkAllocateMemory", AllocateInfo(size=needed.size, type=kind), u64, self.device)
-        self.call("vkBindBufferMemory", self.device, self.buffer, memory, u64(0))
-        self.pixels = ptr()
-        self.call("vkMapMemory", self.device, memory, u64(0), u64(size), u32(0), byref(self.pixels))
-        self.size = size
+        self.properties = MemoryProperties()
+        vk.vkGetPhysicalDeviceMemoryProperties(physical, byref(self.properties))
+        self.size = width * height * 4
+        # What is drawn, then copied to the swapchain's image: used by the GPU only.
+        self.target, _ = self.make_buffer(self.size, 0x20 | 0x1, 0x1)
+        self.source, self.source_memory, self.source_size, self.pixels = None, None, 0, ptr()
+        self.make_pipeline()
+
+        self.path = ""
+        self.width_of_picture = self.height_of_picture = 0
+        self.sdr, self.nits = False, 0.0  # an SDR picture's white; 0 for an HDR one
+        self.layer = layer.Layer()
+        self.layer.release()  # what a window before this one may have left
 
         self.pool = self.create("vkCreateCommandPool", PoolInfo(flags=0x2, family=0), u64, self.device)
         self.command = ptr()
@@ -198,41 +227,127 @@ class Screen:
         )
         self.vk.vkCmdPipelineBarrier(self.command, u32(source), u32(destination), u32(0), u32(0), None, u32(0), None, u32(1), byref(change))
 
-    def show(self, raw: bytes) -> None:
-        if len(raw) != self.size:
+    def make_buffer(self, size: int, usage: int, properties: int) -> tuple:
+        buffer = self.create("vkCreateBuffer", BufferInfo(size=size, usage=usage), u64, self.device)
+        needed = Requirements()
+        self.vk.vkGetBufferMemoryRequirements(self.device, buffer, byref(needed))
+        types = self.properties
+        kind = next(i for i in range(types.typeCount) if needed.types >> i & 1 and types.types[i].flags & properties == properties)
+        memory = self.create("vkAllocateMemory", AllocateInfo(size=needed.size, type=kind), u64, self.device)
+        self.call("vkBindBufferMemory", self.device, buffer, memory, u64(0))
+        return buffer, memory
+
+    def make_pipeline(self) -> None:
+        with open(SHADER, "rb") as handle:
+            code = handle.read()
+        words = ctypes.create_string_buffer(code, len(code))
+        module = self.create("vkCreateShaderModule", ShaderInfo(size=len(code), code=ctypes.cast(words, ptr)), u64, self.device)
+        bindings = (Binding * 2)(Binding(0, STORAGE_BUFFER, 1, COMPUTE, None), Binding(1, STORAGE_BUFFER, 1, COMPUTE, None))
+        sets = self.create("vkCreateDescriptorSetLayout", SetLayoutInfo(count=2, bindings=ctypes.cast(bindings, ptr)), u64, self.device)
+        layouts = (u64 * 1)(sets.value)
+        pushed = PushRange(COMPUTE, 0, ctypes.sizeof(Push))
+        self.layout = self.create(
+            "vkCreatePipelineLayout",
+            LayoutInfo(setCount=1, sets=ctypes.cast(layouts, ptr), pushCount=1, pushes=ctypes.cast(byref(pushed), ptr)),
+            u64, self.device,
+        )
+        wanted = PipelineInfo(stage=StageInfo(stage=COMPUTE, module=module.value, name=b"main"), layout=self.layout.value, baseIndex=-1)
+        self.pipeline = u64()
+        self.call("vkCreateComputePipelines", self.device, u64(0), u32(1), byref(wanted), None, byref(self.pipeline))
+        sizes = PoolSize(STORAGE_BUFFER, 2)
+        pool = self.create("vkCreateDescriptorPool", DescriptorPoolInfo(maxSets=1, sizeCount=1, sizes=ctypes.cast(byref(sizes), ptr)), u64, self.device)
+        self.set = u64()
+        self.call("vkAllocateDescriptorSets", self.device, byref(SetInfo(pool=pool.value, count=1, layouts=ctypes.cast(layouts, ptr))), byref(self.set))
+
+    def point(self, binding: int, buffer: int, size: int) -> None:
+        area = BufferRange(buffer, 0, size)
+        write = Write(set=self.set.value, binding=binding, count=1, type=STORAGE_BUFFER, buffer=ctypes.cast(byref(area), ptr))
+        self.vk.vkUpdateDescriptorSets(self.device, u32(1), byref(write), u32(0), None)
+
+    def load(self, path: str, width: int, height: int) -> None:
+        """Puts the picture where the shader reads it."""
+        size = width * height * 4
+        with open(path, "rb") as handle:
+            data = handle.read()
+        if len(data) != size:
             raise RuntimeError("the picture has the wrong size")
-        ctypes.memmove(self.pixels, raw, self.size)
+        if size > self.source_size:  # a larger one than any before
+            if self.source:
+                self.vk.vkDestroyBuffer(self.device, self.source, None)
+                self.vk.vkFreeMemory(self.device, self.source_memory, None)
+            self.source, self.source_memory = self.make_buffer(size, 0x20, 0x6)
+            self.call("vkMapMemory", self.device, self.source_memory, u64(0), u64(size), u32(0), byref(self.pixels))
+            self.source_size = size
+        ctypes.memmove(self.pixels, data, size)
+        self.point(0, self.source.value, size)
+        self.point(1, self.target.value, self.size)
+        self.path, self.width_of_picture, self.height_of_picture = path, width, height
+
+    # --- drawing ---------------------------------------------------------------------------------------------
+
+    def push(self) -> Push:
+        width, height = self.width_of_picture, self.height_of_picture
+        return Push(
+            screenWidth=self.width, screenHeight=self.height, width=width, height=height, x=width / 2, y=height / 2,
+            cos=1.0, sin=0.0, scale=min(self.width / width, self.height / height), nits=self.nits,
+        )
+
+    def draw(self) -> None:
+        """One frame."""
+        index = u32()
+        self.call("vkAcquireNextImageKHR", self.device, self.swapchain, u64(5_000_000_000), u64(0), self.fence, byref(index))
+        self.wait()
+        image = self.images[index.value]
+        begin = BeginInfo(flags=1)
+        self.call("vkBeginCommandBuffer", self.command, byref(begin))
+        values = self.push()
+        sets = (u64 * 1)(self.set.value)
+        self.vk.vkCmdBindPipeline(self.command, u32(1), self.pipeline)
+        self.vk.vkCmdBindDescriptorSets(self.command, u32(1), self.layout, u32(0), u32(1), sets, u32(0), None)
+        self.vk.vkCmdPushConstants(self.command, self.layout, u32(COMPUTE), u32(0), u32(ctypes.sizeof(values)), byref(values))
+        self.vk.vkCmdDispatch(self.command, u32((self.width + 7) // 8), u32((self.height + 7) // 8), u32(1))
+        written = MemoryBarrier(srcAccess=0x40, dstAccess=0x800)
+        self.vk.vkCmdPipelineBarrier(
+            self.command, u32(0x800), u32(0x1000), u32(0), u32(1), byref(written), u32(0), None, u32(0), None)
+        self.barrier(image, LAYOUT_UNDEFINED, LAYOUT_TRANSFER_DST, 0x1, 0x1000)
+        copy = BufferImageCopy(aspect=1, layers=1, width=self.width, height=self.height, depth=1)
+        self.vk.vkCmdCopyBufferToImage(self.command, self.target, u64(image), u32(LAYOUT_TRANSFER_DST), u32(1), byref(copy))
+        self.barrier(image, LAYOUT_TRANSFER_DST, LAYOUT_PRESENT, 0x1000, 0x2000)
+        self.call("vkEndCommandBuffer", self.command)
+        commands = (ptr * 1)(self.command)
+        submit = SubmitInfo(commandCount=1, commands=ctypes.cast(commands, ptr))
+        self.call("vkQueueSubmit", self.queue, u32(1), byref(submit), self.fence)
+        self.wait()
+        present = PresentInfo(swapchainCount=1, swapchains=ctypes.pointer(self.swapchain), indices=ctypes.pointer(index))
+        self.call("vkQueuePresentKHR", self.queue, byref(present))
+
+    def settle(self) -> None:
         for _ in range(3):  # every image of the swapchain, so that nothing older comes back
-            index = u32()
-            self.call("vkAcquireNextImageKHR", self.device, self.swapchain, u64(5_000_000_000), u64(0), self.fence, byref(index))
-            self.wait()
-            image = self.images[index.value]
-            begin = BeginInfo(flags=1)
-            self.call("vkBeginCommandBuffer", self.command, byref(begin))
-            self.barrier(image, LAYOUT_UNDEFINED, LAYOUT_TRANSFER_DST, 0x1, 0x1000)
-            copy = BufferImageCopy(aspect=1, layers=1, width=self.width, height=self.height, depth=1)
-            self.vk.vkCmdCopyBufferToImage(self.command, self.buffer, u64(image), u32(LAYOUT_TRANSFER_DST), u32(1), byref(copy))
-            self.barrier(image, LAYOUT_TRANSFER_DST, LAYOUT_PRESENT, 0x1000, 0x2000)
-            self.call("vkEndCommandBuffer", self.command)
-            commands = (ptr * 1)(self.command)
-            submit = SubmitInfo(commandCount=1, commands=ctypes.cast(commands, ptr))
-            self.call("vkQueueSubmit", self.queue, u32(1), byref(submit), self.fence)
-            self.wait()
-            present = PresentInfo(swapchainCount=1, swapchains=ctypes.pointer(self.swapchain), indices=ctypes.pointer(index))
-            self.call("vkQueuePresentKHR", self.queue, byref(present))
+            self.draw()
 
 
-def see_through(data: bytes, width: int, height: int, top: float, bottom: float, right: float) -> bytes:
-    """Empties the parts where Steam's own drawing is to be seen (all-zero pixels are see-through). The window
-    itself cannot be made smaller instead: gamescope keeps an overlay window as large as the screen."""
-    if not (top or bottom or right):
-        return data
-    row = width * 4
-    kept = row - int(width * right) * 4
-    first, end = int(height * top + 0.5), height - int(height * bottom + 0.5)
-    rest = bytes(row - kept)
-    middle = b"".join(data[y * row : y * row + kept] + rest for y in range(first, end))
-    return bytes(first * row) + middle + bytes((height - end) * row)
+def do(screen: Screen, line: str) -> None:
+    word, _, rest = line.partition(" ")
+    window, under = screen.window, screen.layer
+    if word == "blank":
+        under.release()
+        window.visible(False)
+        under.mark_window(window.id, False)
+        print("shown", flush=True)
+    elif word == "show":
+        sdr, width, height, path = rest.split(" ", 3)
+        screen.sdr = sdr == "1"
+        screen.nits = under.sdr_nits() if screen.sdr else 0.0
+        if path != screen.path:
+            screen.load(path, int(width), int(height))
+        held = under.window
+        if not held:  # the picture is drawn before the window takes its place
+            under.mark_window(window.id, True)
+            window.visible(True)
+        screen.settle()
+        if not held:
+            under.take(window.id)
+        print("shown", flush=True)
 
 
 def main() -> None:
@@ -240,20 +355,34 @@ def main() -> None:
         x, display = open_display()
         print(x.XDisplayWidth(display, 0), x.XDisplayHeight(display, 0))
         return
+    if sys.argv[1:] == ["restore"]:
+        layer.Layer().release()
+        return
     screen = Screen()
     print("ready %d %d" % (screen.width, screen.height), flush=True)
-    for line in sys.stdin:
-        if line.rstrip("\n") == "blank":
-            screen.window.visible(True)  # the empty frame has to reach the screen before the window is put away
-            screen.show(bytes(screen.size))
-            screen.window.visible(False)
-        else:
-            top, bottom, right, path = line.rstrip("\n").split(" ", 3)
-            with open(path, "rb") as handle:
-                data = handle.read()
-            screen.window.visible(True)
-            screen.show(see_through(data, screen.width, screen.height, float(top), float(bottom), float(right)))
-        print("shown", flush=True)
+    try:
+        run(screen)
+    finally:
+        screen.layer.release()
+
+
+def run(screen: Screen) -> None:
+    """Takes commands as they come, and keeps the window's place as Steam changes things."""
+    waiting = b""
+    while True:
+        screen.layer.follow()
+        # Steam changes the HDR gain as the window takes its place, and with its brightness slider.
+        if screen.sdr and screen.layer.window and screen.nits != screen.layer.sdr_nits():
+            screen.nits = screen.layer.sdr_nits()
+            screen.settle()
+        ready = select.select([0, screen.layer], [], [], screen.layer.timeout())[0]
+        if 0 in ready:
+            read = os.read(0, 4096)
+            if not read:
+                return
+            *lines, waiting = (waiting + read).split(b"\n")
+            for line in lines:
+                do(screen, line.decode())
 
 
 if __name__ == "__main__":

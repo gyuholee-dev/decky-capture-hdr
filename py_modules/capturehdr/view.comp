@@ -1,0 +1,60 @@
+// Draws the screen's pixels from the picture: moved, scaled and turned. Compiled to view.spv:
+//   glslc -O view.comp -o view.spv
+#version 450
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+// Both hold A2B10G10R10 pixels, red in the low bits.
+layout(std430, binding = 0) readonly buffer Source { uint source[]; };
+layout(std430, binding = 1) writeonly buffer Target { uint target[]; };
+
+layout(push_constant) uniform View {
+    ivec2 screen;
+    ivec2 picture;  // 0: nothing to show, the whole screen is see-through
+    vec2 center;    // the point of the picture at the middle of the screen
+    vec2 turn;      // cosine and sine of the angle
+    float scale;    // screen pixels per picture pixel
+    float nits;     // an SDR picture's white; 0 for an HDR picture (PQ BT.2020 already)
+} view;
+
+vec3 pixel(ivec2 at) {
+    at = clamp(at, ivec2(0), view.picture - 1);
+    uint value = source[at.y * view.picture.x + at.x];
+    return vec3(value & 1023u, (value >> 10) & 1023u, (value >> 20) & 1023u) / 1023.0;
+}
+
+vec3 bilinear(vec2 at) {
+    vec2 from = at - 0.5;
+    ivec2 base = ivec2(floor(from));
+    vec2 part = from - vec2(base);
+    return mix(mix(pixel(base), pixel(base + ivec2(1, 0)), part.x), mix(pixel(base + ivec2(0, 1)), pixel(base + ivec2(1, 1)), part.x), part.y);
+}
+
+vec3 pq(vec3 nits) {
+    vec3 y = pow(clamp(nits / 10000.0, 0.0, 1.0), vec3(0.1593017578125));
+    return pow((0.8359375 + 18.8515625 * y) / (1.0 + 18.6875 * y), vec3(78.84375));
+}
+
+void main() {
+    ivec2 at = ivec2(gl_GlobalInvocationID.xy);
+    if (at.x >= view.screen.x || at.y >= view.screen.y) return;
+    uint index = uint(at.y * view.screen.x + at.x);
+    // A picture scaled down is sampled at several points of each screen pixel, or thin lines break up.
+    int points = view.scale < 0.99 ? 2 : 1;
+    vec3 sum = vec3(0.0);
+    for (int y = 0; y < points; y++) {
+        for (int x = 0; x < points; x++) {
+            vec2 from = vec2(at) + (vec2(x, y) + 0.5) / float(points) - vec2(view.screen) * 0.5;
+            vec2 turned = vec2(view.turn.x * from.x + view.turn.y * from.y, view.turn.x * from.y - view.turn.y * from.x);
+            vec2 point = view.center + turned / view.scale;
+            if (all(greaterThanEqual(point, vec2(0.0))) && all(lessThan(point, vec2(view.picture)))) sum += bilinear(point);
+        }
+    }
+    vec3 color = sum / float(points * points);
+    if (view.nits > 0.0) {
+        const mat3 toBt2020 = mat3(0.627404, 0.069097, 0.016391, 0.329283, 0.919540, 0.088013, 0.043313, 0.011362, 0.895595);
+        color = pq(toBt2020 * pow(color, vec3(2.2)) * view.nits);
+    }
+    uvec3 value = uvec3(color * 1023.0 + 0.5);
+    target[index] = value.r | (value.g << 10) | (value.b << 20) | (3u << 30);
+}

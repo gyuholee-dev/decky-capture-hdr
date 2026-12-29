@@ -5,12 +5,11 @@ import { toaster } from "@decky/api";
 import { getImage, Shot } from "../api";
 import { useCursor } from "../cursor";
 import { takeAll } from "../edges";
-import { useHdr } from "../hdr-overlay";
-import { useHiddenSteamHeader, useShoulderHintsFirst, useSideMenu } from "../steam";
+import { useWindow } from "../hdr-overlay";
+import { useHiddenSteamHeader, useHiddenSteamHints, useOverlayState, useSeeThrough, useShoulderHintsFirst, useSideMenu } from "../steam";
 import { strings } from "../strings";
+import { InfoPanel } from "./info-panel";
 
-const headerHeight = 40; // Steam's top bar
-const footerHeight = 42; // Steam's button hints, at the bottom
 const coverSteamBars = 7001; // the button hints are at 7000
 
 // Tells when what holds it (a submenu, a dialog) is gone. In a submenu it also puts the cursor on the last entry,
@@ -31,7 +30,7 @@ function Gone({ onGone, startOnLast }: { onGone(): void; startOnLast?: boolean }
 
 // One screenshot over the whole screen with Steam's button hints laid over it, which Y takes away and brings back,
 // as a touch in the middle does; a touch at either side changes the picture.
-// An HDR picture is shown in HDR. A opens a submenu of actions, the shoulder buttons change the picture. While one of
+// The picture is drawn by the backend's window under Steam's page, HDR in HDR. A opens a submenu of actions, the shoulder buttons change the picture. While one of
 // Steam's menus is open, its top bar and button hints show with it.
 export function Original({ shots, index, onIndex, onClose, onDelete }: { shots: Shot[]; index: number; onIndex(index: number): void; onClose(): void; onDelete(shot: Shot, watch: () => ReactNode): void }) {
   const shot = shots[index];
@@ -46,19 +45,20 @@ export function Original({ shots, index, onIndex, onClose, onDelete }: { shots: 
   }, [shot.id]);
 
   const root = useRef<HTMLDivElement>(null);
-  const [height, setHeight] = useState(639);
-  useEffect(() => {
-    setHeight(root.current?.ownerDocument.defaultView?.innerHeight || 639);
-  }, []);
   const here = useCursor(true); // the cursor starts in the viewer
   useShoulderHintsFirst(root, strings.previous, strings.next);
 
   const [hints, setHints] = useState(true); // Steam's button hints
   const [dialogs, setDialogs] = useState(0); // open submenus and dialogs
+  const [info, setInfo] = useState(false); // the panel about the picture
   const menu = useSideMenu();
   useHiddenSteamHeader(menu === 0);
-  const bars = { top: menu ? headerHeight / height : 0, bottom: hints || menu ? footerHeight / height : 0 };
-  useHdr(shot, menu, dialogs > 0, bars, (error) => toaster.toast({ title: strings.hdrFailed, body: error }));
+  const near = shots.length > 1 ? [shots[(index + 1) % shots.length], shots[(index - 1 + shots.length) % shots.length]] : [];
+  // An SDR picture that the window cannot show (a screen without HDR) is still on the page: nothing to report.
+  const drawn = useWindow(shot, near, (error) => shot.hdr && toaster.toast({ title: strings.hdrFailed, body: error }));
+  useOverlayState();
+  useSeeThrough(root, drawn);
+  useHiddenSteamHints(root, !hints && dialogs === 0 && menu === 0);
   const toggle = () => setHints(!hints);
 
   const step = (by: number) => onIndex((index + by + shots.length) % shots.length); // past either end, round to the other
@@ -101,13 +101,16 @@ export function Original({ shots, index, onIndex, onClose, onDelete }: { shots: 
         onButtonDown={onButtonDown}
         actionDescriptionMap={{ [GamepadButton.BUMPER_LEFT]: strings.previous, [GamepadButton.BUMPER_RIGHT]: strings.next }}
         onGamepadDirection={takeAll}
+        onSecondaryButton={() => setInfo(!info)}
+        onSecondaryActionDescription={strings.details}
         onOptionsButton={toggle}
         onOptionsActionDescription={hints ? strings.hide : strings.show}
-        style={{ position: "fixed", top: 0, left: 0, right: 0, bottom: 0, zIndex: under ? 100 : coverSteamBars, background: "#000" }}
+        style={{ position: "fixed", top: 0, left: 0, right: 0, bottom: 0, zIndex: under ? 100 : coverSteamBars, background: drawn ? "transparent" : "#000" }}
       >
         <div onClick={onTouch} style={{ position: "absolute", inset: 0 }}>
-          <img src={original.id === shot.id && original.url ? original.url : shot.url} style={{ width: "100%", height: "100%", objectFit: "contain", display: "block" }} />
+          <img src={original.id === shot.id && original.url ? original.url : shot.url} style={{ width: "100%", height: "100%", objectFit: "contain", display: "block", visibility: drawn ? "hidden" : "visible" }} />
         </div>
+        {info && <InfoPanel shot={shot} />}
       </Focusable>
     </div>
   );
