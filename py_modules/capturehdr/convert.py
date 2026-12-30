@@ -11,7 +11,6 @@ from xml.sax.saxutils import escape
 
 TIMEOUT = 120
 PQ = 16  # the transfer characteristic of HDR pictures
-HDR_AVIF_DEPTH = 10  # an HDR capture's own depth; the bit depth setting is for SDR screens
 # The brightness in nits that becomes white when tone mapping is not possible, measured against gamescope's own
 # SDR screenshots.
 SDR_WHITE = 510
@@ -82,9 +81,17 @@ def scale_filters(size: Tuple[int, int], original: Tuple[int, int], method: str)
 
 def png_encoding(preset: dict, options: dict) -> List[str]:
     """ffmpeg's arguments for how a PNG is compressed."""
-    arguments = ["-pred", "mixed" if options["pngFilter"] == "adaptive" else options["pngFilter"]]
+    arguments = ["-pred", "mixed"]  # the filter is chosen line by line
     arguments += ["-compression_level", str(preset["compression"])]
     return arguments + (["-flags", "+ildct"] if options["pngInterlace"] else [])
+
+
+def png_pixels(filters: List[str], options: dict, depth: int) -> Tuple[List[str], str]:
+    """The filters and the pixel format for a PNG of this bit depth, within the color limit if one is set."""
+    if not options["pngColors"]:
+        return filters, "rgb48be" if depth == 16 else "rgb24"
+    chain = ",".join(filters + ["split[a][b]"])
+    return [chain + ";[a]palettegen=max_colors=%d:reserve_transparent=0[p];[b][p]paletteuse" % options["pngColors"]], "pal8"
 
 
 def to_sdr(source: str, wide: str, out: str, tone_mapper: str) -> None:
@@ -128,12 +135,7 @@ def to_png(source: str, out: str, preset: dict, options: dict, fields: Dict[str,
     original = png_size(source)
     size = target_size(original, preset["size"])
     filters = scale_filters(size, original, options["resize"])
-    if options["pngColors"]:
-        chain = ",".join(filters + ["split[a][b]"])
-        filters = [chain + ";[a]palettegen=max_colors=%d:reserve_transparent=0[p];[b][p]paletteuse" % options["pngColors"]]
-        pixels = "pal8"
-    else:
-        pixels = "rgb48be" if options["pngDepth"] == 16 else "rgb24"
+    filters, pixels = png_pixels(filters, options, 8)  # an SDR picture has 8 bits to save
     arguments = ["-pix_fmt", pixels, *(["-vf", ",".join(filters)] if filters else []), *png_encoding(preset, options)]
     save_picture(source, out, *arguments)
     if fields:
@@ -165,8 +167,7 @@ def to_avif(
         resized = os.path.join(work, "resized.png")
         save_picture(decoded, resized, "-vf", scale_filters(size, original, options["resize"])[0], "-pix_fmt", "rgb48be")
         decoded = resized
-    depth = HDR_AVIF_DEPTH if hdr else options["avifDepth"]
-    command = ["avifenc", "-s", str(options["avifSpeed"]), "-d", str(depth)]
+    command = ["avifenc", "-s", str(options["avifSpeed"]), "-d", str(options["avifDepth"])]
     if options["avifLossless"]:
         command += ["--lossless", "-y", "444", "--cicp", "%d/%d/0" % (primaries, transfer)]
     else:

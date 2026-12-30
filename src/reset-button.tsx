@@ -1,6 +1,7 @@
 import { ButtonItem, ConfirmModal, PanelSectionRow, showModal } from "@decky/ui";
 
 import { resetSettings, Settings } from "./api";
+import { ResetIcon } from "./icons";
 import { KeepAll } from "./keep-all";
 import { strings } from "./strings";
 
@@ -20,7 +21,10 @@ export function ResetButton({ onReset }: { onReset(settings: Settings): void }) 
   return (
     <PanelSectionRow>
       <ButtonItem layout="below" onClick={confirm}>
-        {strings.resetButton}
+        <span style={{ display: "flex", justifyContent: "center", alignItems: "center", gap: 8 }}>
+          <ResetIcon />
+          {strings.resetButton}
+        </span>
       </ButtonItem>
     </PanelSectionRow>
   );

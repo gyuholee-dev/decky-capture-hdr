@@ -10,11 +10,14 @@ import decky
 # Backend modules live in py_modules/, which Decky adds to the import path.
 sys.path.insert(0, os.path.join(decky.DECKY_PLUGIN_DIR, "py_modules"))
 
-from capturehdr import devcommand, xscreen  # noqa: E402
+from capturehdr import devcommand, web, xscreen  # noqa: E402
 from capturehdr.hdr_view import HdrView  # noqa: E402
 from capturehdr.settings import Store  # noqa: E402
 from capturehdr.shots import Shots  # noqa: E402
 from capturehdr.take import take  # noqa: E402
+
+
+SOFTWARE = "CaptureHDR %s" % decky.DECKY_PLUGIN_VERSION
 
 
 def pictures_dir(home: str) -> str:
@@ -44,6 +47,10 @@ class Plugin:
         )
         self.shots = Shots(decky.DECKY_PLUGIN_RUNTIME_DIR)
         self.hdr_view = HdrView(self.work_dir, self.runtime_dir)
+        self.web = web.WebServer(self.shots, os.path.join(decky.DECKY_PLUGIN_SETTINGS_DIR, "web_password"))
+        self.web_lock = asyncio.Lock()  # starting and stopping follow one another
+        self.web_error = ""
+        await self._apply_web(self.settings.load())
         self.names = {}  # the development command's questions to Steam's page, by request
         self.dev_server = None
         try:
@@ -74,6 +81,7 @@ class Plugin:
     async def _unload(self):
         if self.dev_server:
             self.dev_server.close()
+        await self.web.stop()
         self.hdr_view.close()
         decky.logger.info("CaptureHDR backend unloading")
 
@@ -84,6 +92,23 @@ class Plugin:
         except Exception:
             decky.logger.exception("Changing the screen mode failed")
 
+    async def _apply_web(self, settings: dict) -> None:
+        async with self.web_lock:
+            self.web_error = ""
+            try:
+                await (self.web.start() if settings["web"] else self.web.stop())
+            except Exception as error:  # the settings page says so
+                decky.logger.exception("Changing web access failed")
+                self.web_error = str(error)
+
+    async def web_info(self):
+        """What the settings page shows while web access is on."""
+        async with self.web_lock:
+            return {
+                "address": web.address(), "password": web.password(self.web.password_path),
+                "firewall": web.firewall_command(), "error": self.web_error,
+            }
+
     async def get_settings(self):
         return self.settings.load()
 
@@ -91,11 +116,13 @@ class Plugin:
         saved = self.settings.save(settings)
         if saved["options"]["alwaysHdr"] != self.hdr_view.standby:
             await self._apply_hdr_mode(saved)
+        await self._apply_web(saved)
         return saved
 
     async def reset_settings(self):
         settings = self.settings.reset()
         await self._apply_hdr_mode(settings)
+        await self._apply_web(settings)
         return settings
 
     async def focused_app(self):
@@ -106,14 +133,14 @@ class Plugin:
             decky.logger.exception("Reading the app on the screen failed")
             return 0
 
-    async def capture(self, game: str):
+    async def capture(self, game: str, appid: int):
         """Called for each Steam screenshot, as Steam starts it. Says whether to notify, and what went wrong."""
         settings = self.settings.load()
         if not settings["enabled"]:
             return None
         result = {"notify": settings["options"]["notify"], "files": [], "error": ""}
         try:
-            result["files"] = await in_thread(take, settings, game, self.shots, self.work_dir, self.runtime_dir)
+            result["files"] = await in_thread(take, settings, game, appid, SOFTWARE, self.shots, self.work_dir, self.runtime_dir)
             decky.logger.info("Saved %s", ", ".join(result["files"]))
             await decky.emit("shots_changed")  # an open list reads itself again
         except Exception as error:  # the panel is told whatever went wrong
@@ -121,12 +148,12 @@ class Plugin:
             result["error"] = str(error)
         return result
 
-    async def _screen_name(self) -> str:
+    async def _screen_name(self, appid: int) -> str:
         """The name of the app on the screen, as Steam's page knows it."""
         request = uuid.uuid4().hex
         answer = self.names[request] = asyncio.get_running_loop().create_future()
         try:
-            await decky.emit("dev_name", request, await self.focused_app())
+            await decky.emit("dev_name", request, appid)
             return await asyncio.wait_for(answer, 3)
         except asyncio.TimeoutError:
             raise RuntimeError("Steam's page did not name the app on the screen; give --game")
@@ -140,8 +167,11 @@ class Plugin:
 
     async def _dev_capture(self, request: dict) -> dict:
         settings = devcommand.apply(self.settings.load(), request.get("set") or {})
-        game = request.get("game") or await self._screen_name()
-        files = await in_thread(take, settings, game, self.shots, self.work_dir, self.runtime_dir, True)
+        appid = await self.focused_app()
+        game = request.get("game") or await self._screen_name(appid)
+        files = await in_thread(
+            take, settings, game, appid, SOFTWARE, self.shots, self.work_dir, self.runtime_dir, True
+        )
         decky.logger.info("Development capture: %s", ", ".join(files))
         await decky.emit("shots_changed")
         return {"ok": True, "files": files, "error": ""}

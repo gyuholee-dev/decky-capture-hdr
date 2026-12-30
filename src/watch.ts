@@ -7,8 +7,9 @@ import { strings } from "./strings";
 // frames at 60) to be taken before the plugin asks, or it would be lost.
 const AFTER_STEAM_MS = 50;
 
-// What a screenshot of this app is filed under. Steam itself (769) has no name of its own.
-const appName = (id: number): string => (window as any).appStore?.GetAppOverviewByAppID(id)?.display_name ?? "Steam";
+// What a screenshot of this app is filed under: nothing if it has no name. Steam itself (769) has none of its own.
+const appName = (id: number): string =>
+  id === 769 ? "Steam" : ((window as any).appStore?.GetAppOverviewByAppID(id)?.display_name ?? "");
 
 // The development command takes its own screenshots and asks Steam's page only what to file them under.
 export function answerDevCommand(): () => void {
@@ -33,7 +34,7 @@ export function watchScreenshots(): () => void {
     recent = [...recent.filter((time) => Date.now() - time < 5000), Date.now()];
     if (recent.length > 5) return null;
     const [id] = await Promise.all([focusedApp(), new Promise((resolve) => setTimeout(resolve, delay))]);
-    return capture(appName(id));
+    return capture(appName(id), id);
   };
 
   const report = (result: Captured) => {

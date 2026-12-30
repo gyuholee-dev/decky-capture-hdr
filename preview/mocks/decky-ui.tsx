@@ -230,6 +230,28 @@ export function SliderField({
   );
 }
 
+// --- text field -------------------------------------------------------------------------------
+
+export function TextField({ label, description, value, bIsPassword, onChange }: {
+  label?: ReactNode;
+  description?: ReactNode;
+  value?: string;
+  bIsPassword?: boolean;
+  onChange?: React.ChangeEventHandler<HTMLInputElement>;
+}) {
+  return (
+    <div className={cx("mk-field", "mk-highlight")}>
+      <div className="mk-left">
+        <div className="mk-label-row">
+          <div className="mk-label">{label}</div>
+        </div>
+        <input className="mk-dropdown" type={bIsPassword ? "password" : "text"} value={value} onChange={onChange} />
+        {description && <div className="mk-desc">{description}</div>}
+      </div>
+    </div>
+  );
+}
+
 // --- buttons and fields -----------------------------------------------------------------------
 
 interface ButtonItemProps {

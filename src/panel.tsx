@@ -1,10 +1,9 @@
 import { ButtonItem, DropdownItem, Field, Navigation, PanelSection, PanelSectionRow, SliderField, ToggleField } from "@decky/ui";
-import { openFilePicker } from "@decky/api";
-import type { FileSelectionType } from "@decky/api";
 
-import { Preset, PRESET_CUSTOM, PRESET_DEFAULTS, PRESET_JPG, PRESET_PNG, Settings } from "./api";
+
+import { Options, Preset, PRESET_CUSTOM, PRESET_DEFAULTS, PRESET_JPG, PRESET_PNG, Settings } from "./api";
 import { CollapsibleSection } from "./collapsible-section";
-import { InfoIcon } from "./icons";
+import { InfoIcon, ViewerIcon } from "./icons";
 import { infoRoute } from "./info-page";
 import { viewerRoute } from "./viewer";
 import { KeepAll } from "./keep-all";
@@ -43,7 +42,7 @@ function PresetGroup({ settings, change }: GroupProps) {
   );
 
   return (
-    <CollapsibleSection storageKey="capturehdr.preset.open" title={strings.presetGroup}>
+    <CollapsibleSection storageKey="capturehdr.preset.open" title={strings.presetGroup.replace("{name}", [strings.presetJpg, strings.presetPng, strings.presetCustom][settings.preset])}>
       {custom && (
         <PanelSectionRow>
           <DropdownItem
@@ -104,13 +103,8 @@ export function Panel() {
   const [settings, change, setSettings] = useSettings();
   if (!settings) return <PanelSection>{strings.loading}</PanelSection>;
 
-  // FileSelectionType is a const enum: it has no value at run time, so its number is written here.
-  const folderOnly = 1 as FileSelectionType;
-  // Decky's own folder picker; closing it without a choice rejects, which leaves the folder as it is.
-  const chooseFolder = () =>
-    openFilePicker(folderOnly, settings.folder, false, true)
-      .then((chosen) => change({ folder: chosen.realpath }))
-      .catch(() => undefined);
+  const options = settings.options;
+  const changeOptions = (patch: Partial<Options>) => change({ options: { ...options, ...patch } });
 
   return (
     <>
@@ -118,7 +112,10 @@ export function Panel() {
       <PanelSection>
         <PanelSectionRow>
           <ButtonItem layout="below" onClick={openViewer}>
-            {strings.viewerButton}
+            <span style={{ display: "flex", justifyContent: "center", alignItems: "center", gap: 8 }}>
+              <ViewerIcon />
+              {strings.viewerButton}
+            </span>
           </ButtonItem>
         </PanelSectionRow>
         <PanelSectionRow>
@@ -130,14 +127,17 @@ export function Panel() {
           />
         </PanelSectionRow>
         <PanelSectionRow>
-          {/* No button: the row itself opens the folder picker. */}
-          <Field
-            label={strings.folder}
-            description={<span style={{ wordBreak: "break-all" }}>{settings.folder}</span>}
-            focusable
-            highlightOnFocus
-            onActivate={chooseFolder}
-            onClick={chooseFolder}
+          <DropdownItem
+            layout="below"
+            label={strings.captureArea}
+            description={<KeepAll>{strings.captureAreaDescription}</KeepAll>}
+            rgOptions={[
+              { data: "game", label: strings.captureGame },
+              { data: "screen", label: strings.captureScreen },
+              { data: "clean", label: strings.captureClean },
+            ]}
+            selectedOption={options.captureArea}
+            onChange={(option) => changeOptions({ captureArea: option.data })}
           />
         </PanelSectionRow>
         <PanelSectionRow>

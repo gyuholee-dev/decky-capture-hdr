@@ -10,30 +10,40 @@ PRESET_DEFAULTS = [
     {"format": "png", "quality": 100, "avifQuality": 90, "compression": 6, "size": 100},  # custom
 ]
 FORMATS = ("jpg", "png", "avif")
-CAPTURE_AREAS = ("game", "screen", "clean", "framebuffer")  # "clean": the screen without its overlays; "framebuffer": for development, not offered in the settings
+CAPTURE_AREAS = ("game", "screen", "clean", "screenbuffer")  # "clean": the screen without its overlays; "screenbuffer": for development, not offered in the settings
 TONE_MAPPERS = ("bt.2446a", "bt.2390", "spline", "mobius", "hable")  # names of libplacebo
 
 OPTION_DEFAULTS = {
     "captureArea": "game",
     "toneMapper": "bt.2446a",
-    "fileName": "time",
-    "gameFolders": False,
     "notify": True,
-    "metadata": True,
     "resize": "lanczos",
+    "advancedOptions": False,
     "jpgSubsampling": "444",
     "jpgProgressive": False,
     "jpgOptimize": True,
-    "pngFilter": "adaptive",
-    "pngDepth": 8,
+    "pngDepth": 16,
     "pngColors": 0,
     "pngInterlace": False,
     "avifSpeed": 6,
     "avifSubsampling": "444",
     "avifDepth": 10,
-    "avifLossless": False,
+    "avifLossless": True,
     "alwaysHdr": True,
 }
+# The saving and encoding options: used as they are set only while the advanced options are on.
+ADVANCED_KEYS = (
+    "resize", "toneMapper", "jpgSubsampling", "jpgProgressive", "jpgOptimize", "pngDepth", "pngColors", "pngInterlace",
+    "avifSpeed", "avifSubsampling", "avifDepth", "avifLossless",
+)
+BIT_DEPTHS = {"pngDepth": (8, 16), "avifDepth": (8, 10)}
+
+
+def effective(options: dict) -> dict:
+    """The options a screenshot is made with."""
+    if options["advancedOptions"]:
+        return dict(options)
+    return dict(options, **{key: OPTION_DEFAULTS[key] for key in ADVANCED_KEYS})
 
 
 def _merged(defaults: dict, stored) -> dict:
@@ -49,7 +59,7 @@ def _merged(defaults: dict, stored) -> dict:
 def normalize(stored, folder: str) -> dict:
     stored = stored if isinstance(stored, dict) else {}
     presets = stored.get("presets") if isinstance(stored.get("presets"), list) else []
-    result = _merged({"enabled": True, "preset": 0, "folder": folder}, stored)
+    result = _merged({"enabled": True, "preset": 0, "folder": folder, "web": False}, stored)
     if not 0 <= result["preset"] < len(PRESET_DEFAULTS):
         result["preset"] = 0
     result["folder"] = result["folder"] or folder
@@ -60,7 +70,13 @@ def normalize(stored, folder: str) -> dict:
     for index, preset in enumerate(result["presets"]):
         if preset["format"] not in FORMATS:
             preset["format"] = PRESET_DEFAULTS[index]["format"]
-    result["options"] = _merged(OPTION_DEFAULTS, stored.get("options"))
+    options = stored.get("options")
+    if isinstance(options, dict) and "advancedOptions" not in options:  # saved before the lock: its values start over
+        options = {key: value for key, value in options.items() if key not in ADVANCED_KEYS}
+    result["options"] = _merged(OPTION_DEFAULTS, options)
+    for key, depths in BIT_DEPTHS.items():
+        if result["options"][key] not in depths:
+            result["options"][key] = OPTION_DEFAULTS[key]
     if result["options"]["captureArea"] not in CAPTURE_AREAS:
         result["options"]["captureArea"] = OPTION_DEFAULTS["captureArea"]
     if result["options"]["toneMapper"] not in TONE_MAPPERS:

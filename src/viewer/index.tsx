@@ -23,7 +23,9 @@ const SORTS: Record<Sort, (a: Shot, b: Shot) => number> = {
 
 // The filter's choice for what the development command took, which is listed under its game too. No game has this name.
 const DEV = "\u0000dev";
-const listed = (shot: Shot, game: string) => !game || (game === DEV ? !!shot.dev : shot.game === game);
+// The filter's choice for files with no game written in them: not made by this plugin, or not of a game.
+const UNSORTED = "\u0000unsorted";
+const listed = (shot: Shot, game: string) => !game || (game === DEV ? !!shot.dev : game === UNSORTED ? !shot.game : shot.game === game);
 
 // The page of saved screenshots: the list, and over it the one that is open.
 export function Viewer() {
@@ -63,7 +65,7 @@ export function Viewer() {
     return true;
   };
   const sorted = useMemo(() => (shots ?? []).filter((shot) => listed(shot, game)).sort(SORTS[sort]), [shots, sort, game]);
-  const games = useMemo(() => [...new Set((shots ?? []).map((shot) => shot.game))].sort((a, b) => a.localeCompare(b)), [shots]);
+  const games = useMemo(() => [...new Set((shots ?? []).map((shot) => shot.game).filter(Boolean))].sort((a, b) => a.localeCompare(b)), [shots]);
 
   const open = sorted.findIndex((shot) => shot.id === openId); // -1 when none is
   // The list as it is to be, without what has been deleted or is being deleted.
@@ -120,6 +122,7 @@ export function Viewer() {
                     { data: "", label: strings.allGames },
                     ...(shots?.some((shot) => shot.dev) ? [{ data: DEV, label: strings.devShots }] : []),
                     ...games.map((name) => ({ data: name, label: name })),
+                    ...(shots?.some((shot) => !shot.game) ? [{ data: UNSORTED, label: strings.unsorted }] : []),
                   ]}
                   selectedOption={game}
                   onChange={(option) => {

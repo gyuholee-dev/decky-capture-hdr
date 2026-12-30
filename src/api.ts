@@ -26,23 +26,20 @@ export const PRESET_DEFAULTS: Preset[] = [
 
 // The values of the settings page: they apply to every preset.
 export interface Options {
-  captureArea: "game" | "screen" | "clean" | "framebuffer"; // the game's own picture, what the screen shows, that without overlays, or the screen's buffer
+  captureArea: "game" | "screen" | "clean" | "screenbuffer"; // the game's own picture, what the screen shows, that without overlays, or the screen's buffer
   toneMapper: "bt.2446a" | "bt.2390" | "spline" | "mobius" | "hable"; // how HDR becomes SDR
-  fileName: "time" | "game";
-  gameFolders: boolean;
   notify: boolean;
-  metadata: boolean;
   resize: "lanczos" | "bilinear" | "neighbor"; // ffmpeg's names for them
+  advancedOptions: boolean; // the saving and encoding options are shown and used; otherwise their defaults are
   jpgSubsampling: "444" | "422" | "420";
   jpgProgressive: boolean;
   jpgOptimize: boolean;
-  pngFilter: "adaptive" | "none" | "sub" | "up" | "paeth";
   pngDepth: 8 | 16;
   pngColors: 0 | 256 | 128 | 64; // 0: no limit
   pngInterlace: boolean;
   avifSpeed: number; // 0 (slowest) to 10
   avifSubsampling: "444" | "420";
-  avifDepth: 8 | 10 | 12;
+  avifDepth: 8 | 10;
   avifLossless: boolean;
   alwaysHdr: boolean; // the screen stays in HDR mode; otherwise it is only while the viewer is open
 }
@@ -50,22 +47,19 @@ export interface Options {
 export const OPTION_DEFAULTS: Options = {
   captureArea: "game",
   toneMapper: "bt.2446a",
-  fileName: "time",
-  gameFolders: false,
   notify: true,
-  metadata: true,
   resize: "lanczos",
+  advancedOptions: false,
   jpgSubsampling: "444",
   jpgProgressive: false,
   jpgOptimize: true,
-  pngFilter: "adaptive",
-  pngDepth: 8,
+  pngDepth: 16,
   pngColors: 0,
   pngInterlace: false,
   avifSpeed: 6,
   avifSubsampling: "444",
   avifDepth: 10,
-  avifLossless: false,
+  avifLossless: true,
   alwaysHdr: true,
 };
 
@@ -74,6 +68,7 @@ export interface Settings {
   preset: number; // index into presets: the one used for the next screenshot
   presets: Preset[];
   folder: string;
+  web: boolean; // the screenshots can be seen in a browser on the same network
   options: Options;
 }
 
@@ -100,9 +95,10 @@ export const getSettings = callable<[], Settings>("get_settings");
 export const saveSettings = callable<[Settings], Settings>("save_settings");
 export const resetSettings = callable<[], Settings>("reset_settings");
 export const listShots = callable<[], Shot[]>("list_shots");
-export const capture = callable<[string], Captured | null>("capture");
+export const capture = callable<[game: string, appid: number], Captured | null>("capture");
 export const focusedApp = callable<[], number>("focused_app"); // the app on the screen, under any menus
 export const devNamed = callable<[request: string, name: string], void>("dev_named"); // answers the event "dev_name"
+export const webInfo = callable<[], { address: string; password: string; firewall: string; error: string }>("web_info");
 export const getImage = callable<[string], string>("get_image");
 // The numbers are shares of the screen to leave see-through: top, bottom, right, and a box (left, top, right,
 // bottom edge) for what the page draws itself. Returns what went wrong, if anything.
@@ -112,3 +108,22 @@ export const screenReady = callable<[slider: number], void>("screen_ready");
 export const hidePicture = callable<[], void>("hide_picture");
 export const viewHdr = callable<[boolean], void>("view_hdr"); // the screen is in HDR mode while the viewer is open
 export const deleteShot = callable<[string], Shot[]>("delete_shot");
+
+// SMB sync. The password goes to the backend only; what comes back says whether one is saved.
+export interface SyncState {
+  enabled: boolean;
+  server: string; // smb://name
+  folder: string; // the share and the path in it
+  user: string;
+  hasPassword: boolean;
+  lastSync: number; // milliseconds since the epoch, 0: never
+  pending: number; // files not uploaded yet
+  error: string;
+}
+
+export type SyncPatch = Partial<Pick<SyncState, "enabled" | "server" | "folder" | "user">> & { password?: string };
+
+export const getSync = callable<[], SyncState>("get_sync");
+export const saveSync = callable<[SyncPatch], SyncState>("save_sync");
+export const testSync = callable<[], { error: string }>("test_sync");
+export const syncNow = callable<[], SyncState>("sync_now");

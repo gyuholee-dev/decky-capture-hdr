@@ -105,11 +105,12 @@ def _tagged(data: bytes, light: Tuple[int, int], fields: Dict[str, str]) -> byte
 
 
 def to_png(wide: str, out: str, preset: dict, options: dict, light: Tuple[int, int], fields: Dict[str, str]) -> Tuple[int, int]:
-    """A 16 bit PQ PNG. The bit depth and color limit options are for SDR pictures only."""
+    """A PQ PNG, of the bit depth and color limit set."""
     original = convert.png_size(wide)
     size = convert.target_size(original, preset["size"])
     filters = convert.scale_filters(size, original, options["resize"])
-    arguments = [*(["-vf", filters[0]] if filters else []), "-pix_fmt", "rgb48be", *convert.png_encoding(preset, options)]
+    filters, pixels = convert.png_pixels(filters, options, options["pngDepth"])
+    arguments = [*(["-vf", filters[0]] if filters else []), "-pix_fmt", pixels, *convert.png_encoding(preset, options)]
     convert.save_picture(wide, out, *arguments)
     convert.rewrite(out, lambda data: _tagged(data, light, fields))
     return size

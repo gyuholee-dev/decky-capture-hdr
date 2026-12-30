@@ -56,6 +56,13 @@ class Shots:
     def _find(self, identifier: str) -> Optional[dict]:
         return next((entry for entry in self._load() if entry["id"] == identifier), None)
 
+    def find(self, identifier: str) -> Optional[dict]:
+        return self._find(identifier)
+
+    def entries(self) -> List[dict]:
+        """The listed files that are still there."""
+        return [entry for entry in self._load() if os.path.isfile(entry["path"])]
+
     def hdr_source(self, identifier: str) -> str:
         entry = self._find(identifier)
         path = entry.get("hdrPath", "") if entry else ""

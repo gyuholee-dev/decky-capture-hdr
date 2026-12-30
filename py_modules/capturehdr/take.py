@@ -10,7 +10,8 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Callable, List, Optional, Set, Tuple
 
-from . import convert, framebuffer, gamescope, hdr, look, overlays
+from . import convert, gamescope, hdr, look, overlays, screenbuffer
+from .settings import effective
 from .shots import Shots
 
 _capturing = threading.Lock()  # captures follow one another; the conversions may overlap
@@ -60,14 +61,16 @@ def _encode(
     return convert.to_png(sdr_source, out, preset, options, fields)
 
 
-def take(settings: dict, game: str, shots: Shots, work_root: str, runtime_dir: str, dev: bool = False) -> List[str]:
+def take(
+    settings: dict, game: str, appid: int, software: str, shots: Shots, work_root: str, runtime_dir: str, dev: bool = False
+) -> List[str]:
     """Returns the paths of the saved files. `dev` marks them as taken by the development command."""
     os.makedirs(work_root, exist_ok=True)
     work = tempfile.mkdtemp(dir=work_root)
     claimed: List[str] = []
     saved: List[str] = []
     try:
-        _take(settings, safe_name(game), shots, work, runtime_dir, claimed, saved, dev)
+        _take(settings, game, appid, software, shots, work, runtime_dir, claimed, saved, dev)
         return saved
     finally:
         for path in claimed:
@@ -79,14 +82,15 @@ def take(settings: dict, game: str, shots: Shots, work_root: str, runtime_dir: s
 
 
 def _take(
-    settings: dict, game: str, shots: Shots, work: str, runtime_dir: str, claimed: List[str], saved: List[str], dev: bool
+    settings: dict, game: str, appid: int, software: str, shots: Shots, work: str, runtime_dir: str,
+    claimed: List[str], saved: List[str], dev: bool,
 ) -> None:
     """Fills `claimed` with the names it takes and `saved` with the files it has listed."""
     preset = settings["presets"][settings["preset"]]
-    options = settings["options"]
+    options = effective(settings["options"])
     extension = preset["format"]
     area = options["captureArea"]
-    kind = {"game": gamescope.GAME, "framebuffer": gamescope.SCREEN_BUFFER}.get(area, gamescope.SCREEN)
+    kind = {"game": gamescope.GAME, "screenbuffer": gamescope.SCREEN_BUFFER}.get(area, gamescope.SCREEN)
     capture = os.path.join(work, "hdr.avif")
     sdr_source = os.path.join(work, "sdr.png")
     wide = os.path.join(work, "wide.png")  # 16 bit, decoded once
@@ -95,8 +99,8 @@ def _take(
     with _capturing:
         now = time.time()
         # The screen's buffer is read by how the screen is driven at the moment of the capture.
-        in_buffer = area == "framebuffer"
-        hdr_screen = in_buffer and framebuffer.hdr_screen(runtime_dir)
+        in_buffer = area == "screenbuffer"
+        hdr_screen = in_buffer and screenbuffer.hdr_screen(runtime_dir)
         if area == "clean":
             with overlays.hidden() as show_again:
                 gamescope.capture(capture, kind, runtime_dir, sent=show_again)
@@ -119,28 +123,30 @@ def _take(
         elif extension == "avif":
             convert.decode_avif(capture, wide, 16)
 
-    folder = os.path.join(settings["folder"], game) if options["gameFolders"] else settings["folder"]
+    folder = os.path.join(settings["folder"], safe_name(game))
     os.makedirs(folder, exist_ok=True)
-    stem = time.strftime("%Y-%m-%d_%H-%M-%S", time.localtime(now))
-    if options["fileName"] == "game":
-        stem = "%s %s" % (game, stem)
-    date = time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime(now))
-    comment = "%s, %s" % (game, date) if options["metadata"] else ""
-    fields = {"Title": game, "Creation Time": date} if options["metadata"] else {}
+    stem = "%d_%s" % (appid, time.strftime("%Y%m%d_%H%M%S", time.localtime(now)))
+    # A file of no known game says so by what it lacks, and is listed without a category.
+    title = safe_name(game) if game.strip() and appid else ""
+    identifier = shots.new_id()
+    fields = {"Title": title, "Creation Time": time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime(now))}
+    fields.update({"AppID": str(appid) if appid else "", "Software": software, "ID": identifier})
+    fields = {key: value for key, value in fields.items() if value}
+    comment = "\n".join("%s: %s" % item for item in fields.items())  # for the formats without named text fields
 
     in_hdr = is_hdr and (extension != "jpg" or bool(hdr.tool()))
     # The viewer needs a copy of the capture to show an SDR file of an HDR screen in HDR.
     kept = _lossless_copy(wide, work, primaries, transfer, light) if is_hdr and not in_hdr else ""
 
     def record(path: str, kind_of_file: str, size: Tuple[int, int], is_file_hdr: bool) -> None:
-        identifier = shots.new_id()
         shutil.copyfile(thumbnail, shots.thumbnail_path(identifier))
         # What the viewer shows in HDR: the saved file if it is HDR itself, else the copy of the capture.
         hdr_path = path if is_file_hdr else shots.keep_hdr(identifier, kept) if kept else ""
         shots.add(
             {
                 "id": identifier,
-                "game": game,
+                "game": title,
+                "appid": appid,
                 **({"dev": True} if dev else {}),
                 "takenAt": int(now * 1000),
                 "width": size[0],

@@ -3,6 +3,9 @@
 import arrowDownSvg from "@material-design-icons/svg/filled/arrow_drop_down.svg";
 import arrowUpSvg from "@material-design-icons/svg/filled/arrow_drop_up.svg";
 import infoSvg from "@material-design-icons/svg/filled/info.svg";
+import photoLibrarySvg from "@material-design-icons/svg/filled/photo_library.svg";
+import restartSvg from "@material-design-icons/svg/filled/restart_alt.svg";
+import syncSvg from "@material-design-icons/svg/filled/sync.svg";
 import settingsSvg from "@material-design-icons/svg/filled/settings.svg";
 import cameraSvg from "./assets/camera.svg";
 
@@ -15,6 +18,9 @@ function MaterialIcon({ svg }: { svg: string }) {
 export const PluginIcon = () => <MaterialIcon svg={cameraSvg} />;
 export const SettingsIcon = () => <MaterialIcon svg={settingsSvg} />;
 export const InfoIcon = () => <MaterialIcon svg={infoSvg} />;
+export const ViewerIcon = () => <MaterialIcon svg={photoLibrarySvg} />;
+export const ResetIcon = () => <MaterialIcon svg={restartSvg} />;
+export const SyncIcon = () => <MaterialIcon svg={syncSvg} />;
 export const ExpandIcon = () => <MaterialIcon svg={arrowDownSvg} />;
 export const CollapseIcon = () => <MaterialIcon svg={arrowUpSvg} />;
 // Material Icons has no brand logos, so the GitHub mark is the one icon that is not a Material icon.

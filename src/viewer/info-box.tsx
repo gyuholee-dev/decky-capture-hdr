@@ -1,4 +1,5 @@
 import { Shot } from "../api";
+import { strings } from "../strings";
 import { details, when } from "./shot-text";
 
 export const BOX = "rgba(14, 20, 27, 0.9)"; // of the button hints: over an HDR picture a see-through bar shows little
@@ -26,7 +27,7 @@ export function InfoBox({ shot, measures }: { shot: Shot; measures: number[] | n
     : [];
   return (
     <div style={{ position: "absolute", left: 16, top: 16, maxWidth: 360, padding: "10px 14px", borderRadius: 4, background: "#000", color: VALUE, fontFamily: FONT, fontSize: 14, lineHeight: "20px", pointerEvents: "none", whiteSpace: "nowrap" }}>
-      <div style={{ fontSize: 16, fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis" }}>{shot.game}</div>
+      <div style={{ fontSize: 16, fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis" }}>{shot.game || strings.unsorted}</div>
       <div style={{ color: LABEL }}>{when(shot.takenAt)}</div>
       <div style={{ color: LABEL }}>{`${details(shot)} · ${shot.hdr ? "HDR" : "SDR"}`}</div>
       {rows.length > 0 && (

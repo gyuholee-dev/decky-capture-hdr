@@ -3,6 +3,7 @@ import { Focusable } from "@decky/ui";
 import type { Shot } from "../api";
 import { useCursor } from "../cursor";
 import { details, when } from "./shot-text";
+import { strings } from "../strings";
 
 function Badge({ text, background, color }: { text: string; background: string; color: string }) {
   return <span style={{ padding: "1px 6px", borderRadius: 3, background, color, fontSize: 11, fontWeight: 700 }}>{text}</span>;
@@ -26,7 +27,7 @@ export function Card({ shot, cursor, onOpen }: { shot: Shot; cursor: boolean; on
         </div>
       </div>
       <div style={{ padding: "8px 10px", lineHeight: 1.4 }}>
-        <div style={{ fontSize: 14, color: "#fff", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{shot.game}</div>
+        <div style={{ fontSize: 14, color: "#fff", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{shot.game || strings.unsorted}</div>
         <div style={{ fontSize: 12, color: "#8b929a" }}>{when(shot.takenAt)}</div>
         <div style={{ fontSize: 12, color: "#8b929a" }}>{details(shot)}</div>
       </div>

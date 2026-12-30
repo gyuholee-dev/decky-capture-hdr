@@ -1,6 +1,6 @@
 // Stand-in backend of the mockup: settings and a few made-up screenshots kept in memory.
 import { OPTION_DEFAULTS, PRESET_DEFAULTS } from "../src/api";
-import type { Settings, Shot } from "../src/api";
+import type { Settings, Shot, SyncPatch, SyncState } from "../src/api";
 
 const DEFAULTS: Settings = {
   enabled: true,
@@ -8,6 +8,7 @@ const DEFAULTS: Settings = {
   presets: PRESET_DEFAULTS,
   options: OPTION_DEFAULTS,
   folder: "/home/deck/Pictures/CaptureHDR",
+  web: false,
 };
 
 let settings: Settings = DEFAULTS;
@@ -19,8 +20,10 @@ const picture = (hue: number, label: string) =>
   );
 
 const games = ["Cyberpunk 2077", "Elden Ring", "Hades II", "Forza Horizon 5", "Baldur's Gate 3"];
+// Two have no game written in them, as files from elsewhere would.
+const unsorted = [5, 9];
 let shots: Shot[] = Array.from({ length: 14 }, (_, index) => {
-  const game = games[(index * 3) % games.length];
+  const game = unsorted.includes(index) ? "" : games[(index * 3) % games.length];
   const hdr = index % 3 === 0;
   const format = hdr ? "avif" : index % 2 ? "jpg" : "png";
   return {
@@ -32,19 +35,29 @@ let shots: Shot[] = Array.from({ length: 14 }, (_, index) => {
     bytes: Math.round((format === "png" ? 3.9 : format === "avif" ? 1.6 : 0.8) * 1048576 * (1 + (index % 4) / 10)),
     format,
     hdr,
-    url: picture((index * 47) % 360, game),
+    url: picture((index * 47) % 360, game || "?"),
   };
 });
+
+let sync: SyncState = { enabled: false, server: "", folder: "", user: "", hasPassword: false, lastSync: 0, pending: 3, error: "" };
 
 export async function call(name: string, args: unknown[]): Promise<unknown> {
   if (name === "get_settings") return settings;
   if (name === "save_settings") return (settings = args[0] as Settings);
   if (name === "reset_settings") return (settings = DEFAULTS);
   if (name === "list_shots") return shots;
+  if (name === "web_info") return { address: "http://192.168.0.10:8477", password: "k7m2qx9a", firewall: "sudo ufw allow from 192.168.0.0/24 to any port 8477 proto tcp", error: "" };
   if (name === "get_image") return shots.find((shot) => shot.id === args[0])?.url ?? "";
   if (name === "capture") return null;
   if (name === "show_picture") return new Promise(() => {}); // no window here: the page's own picture stays
   if (name === "screen_ready" || name === "hide_picture" || name === "prepare_picture" || name === "view_hdr") return null;
   if (name === "delete_shot") return (shots = shots.filter((shot) => shot.id !== args[0]));
+  if (name === "get_sync") return sync;
+  if (name === "save_sync") {
+    const { password, ...patch } = args[0] as SyncPatch;
+    return (sync = { ...sync, ...patch, hasPassword: sync.hasPassword || !!password });
+  }
+  if (name === "test_sync") return new Promise((resolve) => setTimeout(resolve, 600, { error: "" }));
+  if (name === "sync_now") return new Promise((resolve) => setTimeout(() => resolve((sync = { ...sync, lastSync: Date.now(), pending: 0 })), 800));
   throw new Error("unknown call " + name);
 }

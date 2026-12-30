@@ -85,7 +85,7 @@ export function Original({ shots, index, onIndex, onClose, onDelete }: { shots: 
   const openSubmenu = () => {
     const gone = watch(true);
     showContextMenu(
-      <Menu label={shot.game} cancelText={strings.cancel}>
+      <Menu label={shot.game || strings.unsorted} cancelText={strings.cancel}>
         {gone}
         <MenuItem tone="destructive" onSelected={() => onDelete(shot, watch)}>{strings.remove}</MenuItem>
       </Menu>,

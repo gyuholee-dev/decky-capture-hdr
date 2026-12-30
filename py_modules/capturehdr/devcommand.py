@@ -9,16 +9,18 @@ import json
 import os
 from typing import Awaitable, Callable, Dict
 
-from .settings import CAPTURE_AREAS, FORMATS, TONE_MAPPERS
+from .settings import BIT_DEPTHS, CAPTURE_AREAS, FORMATS, TONE_MAPPERS, effective
 
 SOCKET = "capturehdr-dev.sock"  # in the user's runtime folder; devshot.py says the same
-CHOICES = {"format": FORMATS, "captureArea": CAPTURE_AREAS, "toneMapper": TONE_MAPPERS}
-NOT_OF_A_CAPTURE = ("notify", "alwaysHdr")
+CHOICES = {"format": FORMATS, "captureArea": CAPTURE_AREAS, "toneMapper": TONE_MAPPERS, **BIT_DEPTHS}
+NOT_OF_A_CAPTURE = ("notify", "alwaysHdr", "advancedOptions")
 
 
 def apply(settings: dict, values: Dict[str, str]) -> dict:
     """The settings with the values of one request in place, for that capture only. Nothing is saved."""
     result = copy.deepcopy(settings)
+    # A value asked for here counts whether the advanced options are on or not.
+    result["options"] = dict(effective(result["options"]), advancedOptions=True)
     preset, options = result["presets"][result["preset"]], result["options"]
     for key, text in values.items():
         target = preset if key in preset else options
@@ -30,7 +32,7 @@ def apply(settings: dict, values: Dict[str, str]) -> dict:
             raise ValueError("%s takes true or false" % key)
         value = text == "true" if kind is bool else kind(text)
         if key in CHOICES and value not in CHOICES[key]:
-            raise ValueError("%s takes one of %s" % (key, ", ".join(CHOICES[key])))
+            raise ValueError("%s takes one of %s" % (key, ", ".join(map(str, CHOICES[key]))))
         target[key] = value
     return result
 
