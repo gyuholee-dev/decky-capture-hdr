@@ -106,8 +106,9 @@ def _take(
                 gamescope.capture(capture, kind, runtime_dir, sent=show_again)
         else:
             gamescope.capture(capture, kind, runtime_dir)
-        # The screen's buffer has the color table in it already.
-        table = "" if in_buffer else look.current(runtime_dir)  # as it was at the moment of the capture
+        # The color table makes a capture of the screen look like the screen. The game's own picture is kept without it,
+        # and the screen's buffer has it already.
+        table = look.current(runtime_dir) if kind == gamescope.SCREEN else ""  # as it was at the moment of the capture
     if in_buffer and not hdr_screen:
         tagged = os.path.join(work, "sdr.avif")
         hdr.tag_screen(capture, tagged, work)
