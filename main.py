@@ -115,6 +115,7 @@ class Plugin:
         try:
             result["files"] = await in_thread(take, settings, game, self.shots, self.work_dir, self.runtime_dir)
             decky.logger.info("Saved %s", ", ".join(result["files"]))
+            await decky.emit("shots_changed")  # an open list reads itself again
         except Exception as error:  # the panel is told whatever went wrong
             decky.logger.exception("Saving a screenshot failed")
             result["error"] = str(error)
@@ -142,6 +143,7 @@ class Plugin:
         game = request.get("game") or await self._screen_name()
         files = await in_thread(take, settings, game, self.shots, self.work_dir, self.runtime_dir, True)
         decky.logger.info("Development capture: %s", ", ".join(files))
+        await decky.emit("shots_changed")
         return {"ok": True, "files": files, "error": ""}
 
     async def list_shots(self):
@@ -158,14 +160,14 @@ class Plugin:
     async def get_image(self, identifier: str):
         return await in_thread(self.shots.image, identifier)
 
-    async def show_picture(self, identifier: str, mode: int = 0):
+    async def show_picture(self, identifier: str, mode: int = 0, fresh: bool = False):
         """Shows the screenshot over the whole screen, under Steam's page. Returns what went wrong, if anything, and an
         HDR picture's measures."""
         source, hdr = self.shots.source(identifier)
         try:
             if not source:
                 raise RuntimeError("no picture")
-            return {"error": "", "measures": await in_thread(self.hdr_view.show, source, hdr, int(mode))}
+            return {"error": "", "measures": await in_thread(self.hdr_view.show, source, hdr, int(mode), bool(fresh))}
         except Exception as error:
             decky.logger.exception("Showing a screenshot failed")
             return {"error": str(error), "measures": []}

@@ -130,7 +130,7 @@ class HdrView:
                 return
         self.hide()
 
-    def show(self, source: str, is_hdr: bool, mode: int = 0) -> list:
+    def show(self, source: str, is_hdr: bool, mode: int = 0, fresh: bool = False) -> list:
         """Does nothing when a later request overtakes this one. A picture already on screen is replaced in place.
         Returns an HDR picture's measures (see hdr_window.py), else nothing."""
         turn = self._next()
@@ -138,7 +138,7 @@ class HdrView:
             if turn != self.asked:
                 return []
             try:
-                raw, width, height = self.prepare(source, is_hdr)
+                raw, width, height = self.prepare(source, is_hdr, fresh)
                 with self.state_lock:
                     if turn != self.asked:
                         return []
@@ -154,12 +154,12 @@ class HdrView:
                 self.hide()
                 raise
 
-    def prepare(self, source: str, is_hdr: bool) -> tuple:
-        """Converts the picture to the window's pixels, once. Returns the file, its width and its height."""
+    def prepare(self, source: str, is_hdr: bool, fresh: bool = False) -> tuple:
+        """Converts the picture to the window's pixels, once unless `fresh`. Returns the file, its width and its height."""
         with self.convert_lock:
             key = "%s %d" % (source, os.stat(source).st_mtime_ns)
             start = os.path.join(self.cache, hashlib.sha1(key.encode()).hexdigest())
-            for raw in glob.glob(start + "-*x*.raw"):
+            for raw in [] if fresh else glob.glob(start + "-*x*.raw"):
                 os.utime(raw)
                 width, height = raw[len(start) + 1 : -len(".raw")].split("x")
                 return raw, int(width), int(height)

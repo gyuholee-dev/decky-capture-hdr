@@ -106,7 +106,7 @@ export const devNamed = callable<[request: string, name: string], void>("dev_nam
 export const getImage = callable<[string], string>("get_image");
 // The numbers are shares of the screen to leave see-through: top, bottom, right, and a box (left, top, right,
 // bottom edge) for what the page draws itself. Returns what went wrong, if anything.
-export const showPicture = callable<[string, number], { error: string; measures: number[] }>("show_picture");
+export const showPicture = callable<[string, number, boolean], { error: string; measures: number[] }>("show_picture");
 export const preparePicture = callable<[string], void>("prepare_picture"); // converts ahead, for a quick showPicture
 export const screenReady = callable<[slider: number], void>("screen_ready");
 export const hidePicture = callable<[], void>("hide_picture");

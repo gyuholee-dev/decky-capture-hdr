@@ -1,3 +1,4 @@
+import { addEventListener, removeEventListener } from "@decky/api";
 import { Dropdown, Focusable, GamepadButton, GamepadEvent, Navigation, showModal } from "@decky/ui";
 import { ReactNode, useEffect, useMemo, useRef, useState } from "react";
 
@@ -29,7 +30,9 @@ export function Viewer() {
   const [shots, setShots] = useState<Shot[] | null>(null);
   const [sort, setSort] = useState<Sort>("newest");
   const [game, setGame] = useState(""); // the game whose screenshots are listed; empty for all
-  const [open, setOpen] = useState<number | null>(null);
+  // The one that is open, by name: its place in the list changes as screenshots are saved.
+  const [openId, setOpenId] = useState<string | null>(null);
+  const deleted = useRef(new Set<string>());
   const [at, setAt] = useState(""); // the card the cursor goes to: the newest at first, then the one last viewed
   useEffect(() => {
     viewHdr(true);
@@ -43,6 +46,14 @@ export function Viewer() {
       setAt([...list].sort(SORTS.newest)[0]?.id ?? "");
     });
   }, []);
+  // A screenshot saved while the list is up joins it.
+  useEffect(() => {
+    const reload = () => {
+      listShots().then((list) => setShots(list.filter((shot) => !deleted.current.has(shot.id))));
+    };
+    addEventListener("shots_changed", reload);
+    return () => removeEventListener("shots_changed", reload);
+  }, []);
   // Past the first and last rows there is nowhere for the cursor to go: the page shows its very top or bottom.
   const page = useRef<HTMLDivElement>(null);
   const toEnd = (bottom: boolean) => page.current?.scrollTo({ top: bottom ? page.current.scrollHeight : 0, behavior: "smooth" });
@@ -54,14 +65,20 @@ export function Viewer() {
   const sorted = useMemo(() => (shots ?? []).filter((shot) => listed(shot, game)).sort(SORTS[sort]), [shots, sort, game]);
   const games = useMemo(() => [...new Set((shots ?? []).map((shot) => shot.game))].sort((a, b) => a.localeCompare(b)), [shots]);
 
-  const deleted = useRef(new Set<string>());
+  const open = sorted.findIndex((shot) => shot.id === openId); // -1 when none is
   // The list as it is to be, without what has been deleted or is being deleted.
   const showRest = (list: Shot[]) => {
     const rest = list.filter((other) => !deleted.current.has(other.id));
     setShots(rest);
-    const left = rest.filter((other) => listed(other, game)).length;
-    if (!left) setGame(""); // that was the game's last one
-    setOpen((index) => (index === null || !left ? null : Math.min(index, left - 1)));
+    const left = rest.filter((other) => listed(other, game)).sort(SORTS[sort]);
+    if (!left.length) setGame(""); // that was the game's last one
+    // When the open one is gone, the one that takes its place is open.
+    setOpenId((id) => {
+      if (id === null || !left.length) return null;
+      if (left.some((other) => other.id === id)) return id;
+      const index = sorted.findIndex((other) => other.id === id);
+      return left[Math.max(0, Math.min(index, left.length - 1))].id;
+    });
   };
   const confirmDelete = (shot: Shot, watch: () => ReactNode) =>
     showModal(
@@ -89,7 +106,7 @@ export function Viewer() {
         style={{ height: "100%", boxSizing: "border-box", overflowY: "auto", paddingTop: 40, scrollPaddingTop: 48, scrollPaddingBottom: 40, background: "#0e141b" }}
       >
         {/* The list takes no cursor while a picture is over it. */}
-        <Focusable {...({ childFocusDisabled: open !== null } as {})}>
+        <Focusable {...({ childFocusDisabled: open >= 0 } as {})}>
           <Focusable onFocus={() => toEnd(false)} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, padding: "8px 24px" }}>
             <div style={{ fontSize: 22, fontWeight: 600, color: "#fff", whiteSpace: "nowrap" }}>
               {strings.viewerTitle}
@@ -130,20 +147,20 @@ export function Viewer() {
           {shots?.length === 0 && <div style={{ padding: 24 }}>{strings.empty}</div>}
           <Focusable onGamepadDirection={wrapInRow}>
             <Focusable style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: 16, padding: "8px 24px 56px" }}>
-              {sorted.map((shot, index) => (
-                <Card key={shot.id} shot={shot} cursor={open === null && shot.id === at} onOpen={() => setOpen(index)} />
+              {sorted.map((shot) => (
+                <Card key={shot.id} shot={shot} cursor={open < 0 && shot.id === at} onOpen={() => setOpenId(shot.id)} />
               ))}
             </Focusable>
           </Focusable>
         </Focusable>
-        {open !== null && sorted[open] && (
+        {open >= 0 && (
           <Original
             shots={sorted}
             index={open}
-            onIndex={setOpen}
+            onIndex={(index) => setOpenId(sorted[index].id)}
             onClose={() => {
               setAt(sorted[open].id);
-              setOpen(null);
+              setOpenId(null);
             }}
             onDelete={confirmDelete}
           />

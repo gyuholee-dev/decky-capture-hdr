@@ -8,13 +8,18 @@ import { hidePicture, preparePicture, showPicture, Shot } from "./api";
 // picture before until this one's are in, so that a box with them does not come and go. From then on it stays up until the picture is closed, also while the next one is on its way.
 export function useWindow(shot: Shot, mode: number, near: Shot[], onError: (error: string) => void) {
   const wanted = useRef(""); // the picture asked for, to drop the answer to an older request
+  // The first picture, the one opened from the list, is converted anew: shown at once from the cache, it flickers with
+  // the list's cursor.
+  const opening = useRef(true);
   const [shown, setShown] = useState("");
   const [failed, setFailed] = useState("");
   const [measures, setMeasures] = useState<number[]>([]);
   useEffect(() => {
     wanted.current = shot.id;
     // Showing a picture replaces the one on screen.
-    showPicture(shot.id, mode).then((answer) => {
+    const fresh = opening.current;
+    opening.current = false;
+    showPicture(shot.id, mode, fresh).then((answer) => {
       const { error } = answer;
       if (wanted.current !== shot.id) return;
       if (error) onError(error);
