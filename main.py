@@ -1,7 +1,6 @@
 import asyncio
 import os
 import pwd
-import re
 import sys
 import uuid
 
@@ -10,26 +9,14 @@ import decky
 # Backend modules live in py_modules/, which Decky adds to the import path.
 sys.path.insert(0, os.path.join(decky.DECKY_PLUGIN_DIR, "py_modules"))
 
-from capturehdr import devcommand, web, xscreen  # noqa: E402
+from capturehdr import devcommand, web, webservice, xscreen  # noqa: E402
 from capturehdr.hdr_view import HdrView  # noqa: E402
-from capturehdr.settings import Store  # noqa: E402
+from capturehdr.settings import Store, pictures_dir  # noqa: E402
 from capturehdr.shots import Shots  # noqa: E402
 from capturehdr.take import take  # noqa: E402
 
 
 SOFTWARE = "CaptureHDR %s" % decky.DECKY_PLUGIN_VERSION
-
-
-def pictures_dir(home: str) -> str:
-    """The user's pictures folder, as their desktop names it."""
-    try:
-        with open(os.path.join(home, ".config", "user-dirs.dirs"), encoding="utf-8") as handle:
-            found = re.search(r'^XDG_PICTURES_DIR="([^"]+)"', handle.read(), re.M)
-        if found:
-            return found.group(1).replace("$HOME", home)
-    except OSError:
-        pass
-    return os.path.join(home, "Pictures")
 
 
 async def in_thread(function, *args):
@@ -47,7 +34,11 @@ class Plugin:
         )
         self.shots = Shots(decky.DECKY_PLUGIN_RUNTIME_DIR)
         self.hdr_view = HdrView(self.work_dir, self.runtime_dir)
-        self.web = web.WebServer(self.shots, os.path.join(decky.DECKY_PLUGIN_SETTINGS_DIR, "web_password"))
+        self.web = webservice.WebService(
+            decky.DECKY_PLUGIN_RUNTIME_DIR,
+            os.path.join(decky.DECKY_PLUGIN_SETTINGS_DIR, "web_password"),
+            os.path.join(decky.DECKY_PLUGIN_SETTINGS_DIR, "dev"),
+        )
         self.web_lock = asyncio.Lock()  # starting and stopping follow one another
         self.web_error = ""
         await self._apply_web(self.settings.load())
@@ -81,9 +72,11 @@ class Plugin:
     async def _unload(self):
         if self.dev_server:
             self.dev_server.close()
-        await self.web.stop()
-        self.hdr_view.close()
+        self.hdr_view.close()  # the web server goes on: it is stopped by its setting, or with the plugin
         decky.logger.info("CaptureHDR backend unloading")
+
+    async def _uninstall(self):
+        await self.web.stop()
 
     async def _apply_hdr_mode(self, settings: dict) -> None:
         self.hdr_view.standby = settings["options"]["alwaysHdr"]  # set here, in the order of the calls
@@ -105,8 +98,7 @@ class Plugin:
         """What the settings page shows while web access is on."""
         async with self.web_lock:
             return {
-                "address": web.address(), "password": web.password(self.web.password_path),
-                "firewall": web.firewall_command(), "error": self.web_error,
+                "address": web.address(), "password": web.password(self.web.password_path), "error": self.web_error,
             }
 
     async def get_settings(self):
@@ -214,6 +206,15 @@ class Plugin:
     async def hide_picture(self):
         await in_thread(self.hdr_view.hide)
 
-    async def delete_shot(self, identifier: str):
-        await in_thread(self.shots.delete, identifier)
-        return await in_thread(self.shots.list)
+    async def peek_picture(self, peeking: bool):
+        """The picture steps aside while a button is held, so that the screen under it is seen."""
+        self.hdr_view.peeking = peeking  # set here, in the order of the calls
+        try:
+            await in_thread(self.hdr_view.follow_peek)
+        except Exception:
+            decky.logger.exception("Showing the screen under the viewer failed")
+
+    async def delete_shots(self, identifiers: list):
+        for identifier in identifiers:
+            await in_thread(self.shots.delete, identifier)
+        return await in_thread(self.shots.list)  # once: it carries every thumbnail

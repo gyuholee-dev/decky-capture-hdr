@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 
 PRESET_DEFAULTS = [
     {"format": "jpg", "quality": 95, "avifQuality": 90, "compression": 6, "size": 100},  # JPG standard quality
@@ -10,7 +11,7 @@ PRESET_DEFAULTS = [
     {"format": "png", "quality": 100, "avifQuality": 90, "compression": 6, "size": 100},  # custom
 ]
 FORMATS = ("jpg", "png", "avif")
-CAPTURE_AREAS = ("game", "screen", "clean", "screenbuffer")  # "clean": the screen without its overlays; "screenbuffer": for development, not offered in the settings
+CAPTURE_AREAS = ("game", "screen", "screenbuffer")  # "screenbuffer": the very signal sent to the screen
 TONE_MAPPERS = ("bt.2446a", "bt.2390", "spline", "mobius", "hable")  # names of libplacebo
 
 OPTION_DEFAULTS = {
@@ -25,7 +26,7 @@ OPTION_DEFAULTS = {
     "pngDepth": 16,
     "pngColors": 0,
     "pngInterlace": False,
-    "avifSpeed": 6,
+    "avifSpeed": 8,
     "avifSubsampling": "444",
     "avifDepth": 10,
     "avifLossless": True,
@@ -56,6 +57,18 @@ def _merged(defaults: dict, stored) -> dict:
     return result
 
 
+def pictures_dir(home: str) -> str:
+    """The user's pictures folder, as their desktop names it."""
+    try:
+        with open(os.path.join(home, ".config", "user-dirs.dirs"), encoding="utf-8") as handle:
+            found = re.search(r'^XDG_PICTURES_DIR="([^"]+)"', handle.read(), re.M)
+        if found:
+            return found.group(1).replace("$HOME", home)
+    except OSError:
+        pass
+    return os.path.join(home, "Pictures")
+
+
 def normalize(stored, folder: str) -> dict:
     stored = stored if isinstance(stored, dict) else {}
     presets = stored.get("presets") if isinstance(stored.get("presets"), list) else []
@@ -77,6 +90,8 @@ def normalize(stored, folder: str) -> dict:
     for key, depths in BIT_DEPTHS.items():
         if result["options"][key] not in depths:
             result["options"][key] = OPTION_DEFAULTS[key]
+    if result["options"]["captureArea"] == "clean":  # no longer offered: the output, overlays and all
+        result["options"]["captureArea"] = "screen"
     if result["options"]["captureArea"] not in CAPTURE_AREAS:
         result["options"]["captureArea"] = OPTION_DEFAULTS["captureArea"]
     if result["options"]["toneMapper"] not in TONE_MAPPERS:

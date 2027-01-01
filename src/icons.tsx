@@ -15,6 +15,13 @@ function MaterialIcon({ svg }: { svg: string }) {
   return <span style={{ display: "inline-flex" }} aria-hidden="true" dangerouslySetInnerHTML={{ __html: inline }} />;
 }
 
+// The check mark is Input Extender's (GPL-3.0-only), lines rather than a filled shape.
+export const CheckIcon = () => (
+  <svg viewBox="0 0 24 24" width="1em" height="1em" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+    <path d="m5 12.5 4.5 4.5L19 7.5" />
+  </svg>
+);
+
 export const PluginIcon = () => <MaterialIcon svg={cameraSvg} />;
 export const SettingsIcon = () => <MaterialIcon svg={settingsSvg} />;
 export const InfoIcon = () => <MaterialIcon svg={infoSvg} />;

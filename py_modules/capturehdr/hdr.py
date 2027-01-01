@@ -31,10 +31,35 @@ def _run_tool(arguments: list) -> None:
     convert.run([tool(), *arguments], env=env)
 
 
-def decode(source: str, table: str, wide: str, work: str, limit: bool = False) -> Tuple[int, int]:
+def grid(nits: int) -> bytes:
+    """A 16 bit PQ PNG holding a grid of 65 steps of each color, for reading a tone mapping off it: the 65 slices
+    of blue, 9 in a row, red across and green down in each. `nits` is the light level it says it has."""
+    side, across, down = 65, 9, 8
+    step = [struct.pack(">H", (i * 65535 + 32) // 64) for i in range(side)]
+    black = b"\0" * 6 * side
+    rows = []
+    for row in range(down):
+        for g in range(side):
+            line = [b"\0"]  # no filter
+            for column in range(across):
+                b = row * across + column
+                line.append(b"".join(step[r] + step[g] + step[b] for r in range(side)) if b < side else black)
+            rows.append(b"".join(line))
+    header = struct.pack(">IIBBBBB", across * side, down * side, 16, 2, 0, 0, 0)
+    data = b"\x89PNG\r\n\x1a\n" + convert.png_chunk(b"IHDR", header)
+    data += convert.png_chunk(b"IDAT", zlib.compress(b"".join(rows), 1)) + convert.png_chunk(b"IEND", b"")
+    return _tagged(data, (nits, max(1, nits // 5)), {})
+
+
+def decode(source: str, table: str, wide: str, work: str, direct: bool = False, limit: bool = False) -> Tuple[int, int]:
     """Decodes a PQ capture once, through the color table if one is in use, to the 16 bit PNG every output is
-    made from. Returns its highest and average luminance in nits, which are written into the PNG. `limit` says the
-    picture is sharpened: its few brightest pixels are brought down (see _limit_peaks)."""
+    made from. Returns its highest and average luminance in nits, which are written into the PNG. `direct` says
+    the source is the screen's buffer, saved as it is: avifdec decodes that, twice as fast. `limit` says the picture
+    is sharpened: its few brightest pixels are brought down (see _limit_peaks)."""
+    if direct:
+        convert.decode_avif(source, wide, 16)
+        convert.rewrite(wide, _untagged)
+        return _with_light(wide, limit)
     chain = "format=rgb48be"
     if table:
         cube = os.path.join(work, "look.cube")  # a path that needs no escaping inside ffmpeg's filter
@@ -44,18 +69,14 @@ def decode(source: str, table: str, wide: str, work: str, limit: bool = False) -
         chain += ",lut3d=file='%s':interp=tetrahedral,format=gbrp16le" % cube
         chain += ",lutrgb=r='%s':g='%s':b='%s',format=rgb48be" % (rounded, rounded, rounded)
     convert.save_picture(source, wide, "-vf", chain, "-compression_level", "0")
+    return _with_light(wide, limit)
+
+
+def _with_light(wide: str, limit: bool) -> Tuple[int, int]:
+    """Measures a decoded PQ picture and writes its light level into it."""
     light = _limit_peaks(wide) if limit else measure(wide)
     convert.rewrite(wide, lambda data: _tagged(data, light, {}))
     return light
-
-
-def decode_screen(source: str, wide: str, work: str, limit: bool = False) -> Tuple[int, int]:
-    """decode() for a capture of the screen's buffer while the screen is in HDR. Its values are the PQ signal as
-    sent, with everything gamescope does to it on the way, and they are saved as they are."""
-    flat = os.path.join(work, "screen.png")
-    convert.decode_avif(source, flat, 16)
-    convert.rewrite(flat, _untagged)  # ffmpeg refuses the capture's reserved color primaries
-    return decode(flat, "", wide, work, limit)
 
 
 def tag_screen(source: str, out: str, work: str) -> None:
@@ -211,7 +232,7 @@ def to_jpg(wide: str, sdr: str, out: str, preset: dict, options: dict, light: Tu
     size = convert.to_jpg(sdr, base, preset, options, comment)
     raw = os.path.join(work, "hdr.raw")
     filters = convert.scale_filters(size, convert.png_size(wide), options["resize"])
-    convert.ffmpeg(wide, *(["-vf", filters[0]] if filters else []), "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "x2bgr10le", raw)
+    convert.raw_10bit(wide, raw, filters)
     peak = max(SDR_WHITE_NITS, light[0])
     _run_tool(
         ["-m", "0", "-p", raw, "-i", base, "-w", str(size[0]), "-h", str(size[1])]

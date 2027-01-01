@@ -1,31 +1,17 @@
 import { addEventListener, removeEventListener } from "@decky/api";
-import { Dropdown, Focusable, GamepadButton, GamepadEvent, Navigation, showModal } from "@decky/ui";
+import { Dropdown, Focusable, GamepadButton, GamepadEvent, Menu, MenuItem, Navigation, showContextMenu, showModal } from "@decky/ui";
 import { ReactNode, useEffect, useMemo, useRef, useState } from "react";
 
-import { deleteShot, listShots, Shot, viewHdr } from "../api";
+import { deleteShots, getSettings, listShots, Shot, viewHdr } from "../api";
 import { wrapInRow } from "../edges";
 import { strings } from "../strings";
 import { Card } from "./card";
+import { DEV, listed, Sort, SORTS, UNSORTED, shownFolder } from "./listing";
 import { DeleteDialog } from "./delete-dialog";
-import { Original } from "./original";
+import { Gone, Original } from "./original";
 import { totals } from "./shot-text";
 
 export const viewerRoute = "/capture-hdr-viewer";
-
-type Sort = "newest" | "oldest" | "game" | "size";
-
-const SORTS: Record<Sort, (a: Shot, b: Shot) => number> = {
-  newest: (a, b) => b.takenAt - a.takenAt,
-  oldest: (a, b) => a.takenAt - b.takenAt,
-  game: (a, b) => a.game.localeCompare(b.game) || b.takenAt - a.takenAt,
-  size: (a, b) => b.bytes - a.bytes,
-};
-
-// The filter's choice for what the development command took, which is listed under its game too. No game has this name.
-const DEV = "\u0000dev";
-// The filter's choice for files with no game written in them: not made by this plugin, or not of a game.
-const UNSORTED = "\u0000unsorted";
-const listed = (shot: Shot, game: string) => !game || (game === DEV ? !!shot.dev : game === UNSORTED ? !shot.game : shot.game === game);
 
 // The page of saved screenshots: the list, and over it the one that is open.
 export function Viewer() {
@@ -35,12 +21,18 @@ export function Viewer() {
   // The one that is open, by name: its place in the list changes as screenshots are saved.
   const [openId, setOpenId] = useState<string | null>(null);
   const deleted = useRef(new Set<string>());
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set()); // by the X button, among the listed ones
   const [at, setAt] = useState(""); // the card the cursor goes to: the newest at first, then the one last viewed
   useEffect(() => {
     viewHdr(true);
     return () => {
       viewHdr(false);
     };
+  }, []);
+  // The folder screenshots are saved in, shown from the home folder when it is in there.
+  const [folder, setFolder] = useState("");
+  useEffect(() => {
+    getSettings().then((settings) => setFolder(shownFolder(settings.folder)));
   }, []);
   useEffect(() => {
     listShots().then((list) => {
@@ -82,21 +74,70 @@ export function Viewer() {
       return left[Math.max(0, Math.min(index, left.length - 1))].id;
     });
   };
-  const confirmDelete = (shot: Shot, watch: () => ReactNode) =>
+  const confirmDelete = (ids: string[], description: string, watch: () => ReactNode) =>
     showModal(
       <DeleteDialog
         onDelete={async () => {
           // Off the list at once: as the dialog goes the picture is shown in HDR again, and one that is being
           // deleted is not found then.
-          deleted.current.add(shot.id);
+          ids.forEach((id) => deleted.current.add(id));
+          setSelected(new Set());
           showRest(shots ?? []);
-          showRest(await deleteShot(shot.id));
+          showRest(await deleteShots(ids));
         }}
       >
-        {strings.removeDescription}
+        {description}
         {watch()}
       </DeleteDialog>,
     );
+
+  const marked = sorted.filter((shot) => selected.has(shot.id));
+  const allSelected = sorted.length > 0 && marked.length === sorted.length;
+  // X selects the card under the cursor, or unselects it. While it is held, the cards the cursor moves on to follow.
+  const held = useRef<boolean | null>(null); // whether they become selected; null while X is up
+  const mark = (id: string, on: boolean) =>
+    setSelected((before) => {
+      if (before.has(id) === on) return before;
+      const after = new Set(before);
+      if (on) after.add(id);
+      else after.delete(id);
+      return after;
+    });
+  const hold = (id: string) => {
+    held.current = !selected.has(id);
+    mark(id, held.current);
+  };
+  const paint = (id: string) => {
+    if (held.current !== null) mark(id, held.current);
+  };
+  const letGo = () => {
+    held.current = null;
+  };
+  const toggleAll = () => setSelected(new Set(allSelected ? [] : sorted.map((shot) => shot.id)));
+
+  // The Start button on a card: what can be done with that screenshot, and with the selected ones.
+  const openMenu = (shot: Shot) => {
+    letGo(); // the menu would take X's release
+    setAt(shot.id);
+    const index = sorted.findIndex((other) => other.id === shot.id);
+    const remove = (ids: string[], description: string) => {
+      // Where the cursor goes if the card it is on is deleted: the next one that stays, or the last one before.
+      const stays = (other: Shot) => !ids.includes(other.id);
+      const next = (sorted.slice(index).find(stays) ?? sorted.slice(0, index).reverse().find(stays))?.id ?? "";
+      confirmDelete(ids, description, () => <Gone onGone={() => deleted.current.has(shot.id) && setAt(next)} />);
+    };
+    showContextMenu(
+      <Menu label={shot.game || strings.unsorted} cancelText={strings.cancel}>
+        <MenuItem onSelected={() => setOpenId(shot.id)}>{strings.view}</MenuItem>
+        <MenuItem tone="destructive" onSelected={() => remove([shot.id], strings.removeDescription)}>{strings.remove}</MenuItem>
+        {marked.length > 0 && (
+          <MenuItem tone="destructive" onSelected={() => remove(marked.map((other) => other.id), strings.removeSelectedDescription.replace("{n}", String(marked.length)))}>
+            {strings.removeSelected}
+          </MenuItem>
+        )}
+      </Menu>,
+    );
+  };
 
   return (
     <Focusable onGamepadDirection={onPastEnd} style={{ height: "100%" }}>
@@ -105,6 +146,7 @@ export function Viewer() {
       <Focusable
         ref={page}
         onCancel={() => Navigation.NavigateBack()}
+        onButtonUp={(event: GamepadEvent) => event.detail.button === GamepadButton.SECONDARY && letGo()}
         style={{ height: "100%", boxSizing: "border-box", overflowY: "auto", paddingTop: 40, scrollPaddingTop: 48, scrollPaddingBottom: 40, background: "#0e141b" }}
       >
         {/* The list takes no cursor while a picture is over it. */}
@@ -112,10 +154,10 @@ export function Viewer() {
           <Focusable onFocus={() => toEnd(false)} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, padding: "8px 24px" }}>
             <div style={{ fontSize: 22, fontWeight: 600, color: "#fff", whiteSpace: "nowrap" }}>
               {strings.viewerTitle}
-              {shots && <span style={{ marginLeft: 16, fontSize: 14, fontWeight: 400, color: "#8b929a" }}>{totals(sorted)}</span>}
+              {shots && <span style={{ marginLeft: 16, fontSize: 14, fontWeight: 400, color: "#8b929a" }}>{[folder, totals(sorted)].filter(Boolean).join(" · ")}</span>}
             </div>
             <Focusable style={{ display: "flex", gap: 8, minWidth: 0 }}>
-              <div style={{ width: 240, minWidth: 0 }}>
+              <div style={{ width: 170, minWidth: 0 }}>
                 <Dropdown
                   strDefaultLabel={strings.gameFilter}
                   rgOptions={[
@@ -127,11 +169,12 @@ export function Viewer() {
                   selectedOption={game}
                   onChange={(option) => {
                     setGame(option.data);
+                    setSelected(new Set()); // what is not listed is not to be deleted with the rest
                     setAt(""); // a card that comes back into the list must not pull the cursor to itself
                   }}
                 />
               </div>
-              <div style={{ width: 200, minWidth: 0 }}>
+              <div style={{ width: 170, minWidth: 0 }}>
                 <Dropdown
                   strDefaultLabel={strings.sort}
                   rgOptions={[
@@ -151,7 +194,18 @@ export function Viewer() {
           <Focusable onGamepadDirection={wrapInRow}>
             <Focusable style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: 16, padding: "8px 24px 56px" }}>
               {sorted.map((shot) => (
-                <Card key={shot.id} shot={shot} cursor={open < 0 && shot.id === at} onOpen={() => setOpenId(shot.id)} />
+                <Card
+                  key={shot.id}
+                  shot={shot}
+                  cursor={open < 0 && shot.id === at}
+                  selected={selected.has(shot.id)}
+                  allSelected={allSelected}
+                  onOpen={() => setOpenId(shot.id)}
+                  onMenu={() => openMenu(shot)}
+                  onSelect={() => hold(shot.id)}
+                  onCursor={() => paint(shot.id)}
+                  onSelectAll={toggleAll}
+                />
               ))}
             </Focusable>
           </Focusable>
@@ -165,7 +219,7 @@ export function Viewer() {
               setAt(sorted[open].id);
               setOpenId(null);
             }}
-            onDelete={confirmDelete}
+            onDelete={(shot, watch) => confirmDelete([shot.id], strings.removeDescription, watch)}
           />
         )}
       </Focusable>

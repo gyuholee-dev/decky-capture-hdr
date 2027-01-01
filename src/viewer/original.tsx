@@ -2,19 +2,21 @@ import { Focusable, GamepadButton, Menu, MenuItem, showContextMenu } from "@deck
 import { MouseEvent, ReactNode, useEffect, useRef, useState } from "react";
 import { toaster } from "@decky/api";
 
-import { getImage, Shot } from "../api";
+import { getImage, peekPicture, Shot } from "../api";
 import { useCursor } from "../cursor";
 import { takeAll } from "../edges";
 import { useWindow } from "../hdr-overlay";
 import { useDarkSteamHints, useHiddenSteamHeader, useHiddenSteamHints, useOverlayState, useSeeThrough, useShoulderHintsFirst, useSideMenu } from "../steam";
 import { strings } from "../strings";
+import { HeatLegend } from "./heat-legend";
 import { BOX, InfoBox } from "./info-box";
+import { CheckIcon } from "../icons";
 
 const coverSteamBars = 7001; // the button hints are at 7000
 
 // Tells when what holds it (a submenu, a dialog) is gone. In a submenu it also puts the cursor on the last entry,
 // Steam's Cancel, so that pressing A twice never reaches delete.
-function Gone({ onGone, startOnLast }: { onGone(): void; startOnLast?: boolean }) {
+export function Gone({ onGone, startOnLast }: { onGone(): void; startOnLast?: boolean }) {
   const mark = useRef<HTMLSpanElement>(null);
   useEffect(() => () => onGone(), []);
   useEffect(() => {
@@ -61,11 +63,27 @@ export function Original({ shots, index, onIndex, onClose, onDelete }: { shots: 
   useOverlayState();
   useSeeThrough(root, drawn);
   useDarkSteamHints(root, BOX);
-  useHiddenSteamHints(root, !hints && dialogs === 0 && menu === 0);
+  // While RT is held the picture and everything about it step aside, and the screen under the viewer is seen. The page
+  // is only made clear, not taken away: it has to keep the cursor to be told that RT is let go.
+  const [peek, setPeek] = useState(false);
+  const peeking = useRef(false);
+  const look = (on: boolean) => {
+    if (on === peeking.current || (on && !drawn)) return;
+    peeking.current = on;
+    setPeek(on);
+    peekPicture(on);
+  };
+  // A menu or a dialog takes the button's release.
+  useEffect(() => {
+    if (menu > 0 || dialogs > 0) look(false);
+  }, [menu, dialogs]);
+  useHiddenSteamHints(root, peek || (!hints && dialogs === 0 && menu === 0));
   const toggle = () => setHints(!hints);
 
   const step = (by: number) => onIndex((index + by + shots.length) % shots.length); // past either end, round to the other
   const onButtonDown = (event: { detail: { button: number } }) => {
+    if (event.detail.button === GamepadButton.TRIGGER_RIGHT) look(true);
+    if (peeking.current) return; // a change of picture would bring it back under the held button
     if (event.detail.button === GamepadButton.BUMPER_LEFT) step(-1);
     if (event.detail.button === GamepadButton.BUMPER_RIGHT) step(1);
   };
@@ -97,7 +115,13 @@ export function Original({ shots, index, onIndex, onClose, onDelete }: { shots: 
       <Menu label={strings.hdrInfo} cancelText={strings.cancel}>
         {gone}
         {strings.hdrViews.map((name, at) => (
-          <MenuItem key={at} onSelected={() => setView(at)}>{at === view ? `✓ ${name}` : name}</MenuItem>
+          <MenuItem key={at} onSelected={() => setView(at)}>{/* The mark stands before the chosen one. */}
+            {at === view && (
+              <span style={{ display: "inline-flex", marginRight: 6, verticalAlign: "-2px" }}>
+                <CheckIcon />
+              </span>
+            )}
+            {name}</MenuItem>
         ))}
       </Menu>,
     );
@@ -113,18 +137,22 @@ export function Original({ shots, index, onIndex, onClose, onDelete }: { shots: 
         onOKActionDescription={strings.select}
         onCancel={onClose}
         onButtonDown={onButtonDown}
+        onButtonUp={(event: { detail: { button: number } }) => event.detail.button === GamepadButton.TRIGGER_RIGHT && look(false)}
+        onGamepadBlur={() => look(false)}
         actionDescriptionMap={{ [GamepadButton.BUMPER_LEFT]: strings.previous, [GamepadButton.BUMPER_RIGHT]: strings.next }}
         onGamepadDirection={takeAll}
         onSecondaryButton={shot.hdr ? openHdrMenu : undefined}
         onSecondaryActionDescription={shot.hdr ? strings.hdrInfo : undefined}
         onOptionsButton={toggle}
         onOptionsActionDescription={hints ? strings.hide : strings.show}
-        style={{ position: "fixed", top: 0, left: 0, right: 0, bottom: 0, zIndex: under ? 100 : coverSteamBars, background: drawn ? "transparent" : "#000" }}
+        style={{ position: "fixed", top: 0, left: 0, right: 0, bottom: 0, zIndex: under ? 100 : coverSteamBars, background: drawn ? "transparent" : "#000", opacity: peek ? 0 : 1 }}
       >
         <div onClick={onTouch} style={{ position: "absolute", inset: 0 }}>
           <img src={original.id === shot.id && original.url ? original.url : shot.url} style={{ width: "100%", height: "100%", objectFit: "contain", display: "block", visibility: drawn ? "hidden" : "visible" }} />
         </div>
-        {hints && <InfoBox shot={shot} measures={shot.hdr && !failed ? measures : null} />}
+        {hints && <InfoBox shot={shot} measures={mode !== 0 && !failed ? measures : null} />}
+        {/* Above Steam's button hints, which are shown together with it. */}
+        {hints && !failed && <HeatLegend mode={mode} bottom={56} />}
       </Focusable>
     </div>
   );

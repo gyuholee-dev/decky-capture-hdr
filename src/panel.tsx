@@ -134,7 +134,7 @@ export function Panel() {
             rgOptions={[
               { data: "game", label: strings.captureGame },
               { data: "screen", label: strings.captureScreen },
-              { data: "clean", label: strings.captureClean },
+              { data: "screenbuffer", label: strings.captureBuffer },
             ]}
             selectedOption={options.captureArea}
             onChange={(option) => changeOptions({ captureArea: option.data })}

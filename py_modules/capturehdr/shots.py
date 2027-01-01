@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import base64
+import contextlib
+import fcntl
 import json
 import os
 import shutil
@@ -28,6 +30,15 @@ class Shots:
         self.thumbnails = os.path.join(data_dir, "thumbnails")
         self.hdr = os.path.join(data_dir, "hdr")
         self.lock = threading.Lock()
+
+    @contextlib.contextmanager
+    def _writing(self):
+        """Holds the list for a change. The web server is a program of its own, so a lock within one is not enough."""
+        with self.lock:
+            os.makedirs(os.path.dirname(self.index), exist_ok=True)
+            with open(self.index + ".lock", "w") as handle:
+                fcntl.flock(handle, fcntl.LOCK_EX)  # let go when the file is closed
+                yield
 
     def _load(self) -> List[dict]:
         try:
@@ -78,7 +89,7 @@ class Shots:
         return (path if os.path.isfile(path) else ""), False
 
     def add(self, entry: dict) -> None:
-        with self.lock:
+        with self._writing():
             write_json(self.index, self._load() + [entry])
 
     def list(self) -> List[dict]:
@@ -97,7 +108,7 @@ class Shots:
         return data_url(entry["path"], entry["format"]) if entry else ""
 
     def delete(self, identifier: str) -> None:
-        with self.lock:
+        with self._writing():
             entries = self._load()
             for entry in entries:
                 if entry["id"] == identifier:

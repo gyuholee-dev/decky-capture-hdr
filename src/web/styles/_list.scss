@@ -1,0 +1,109 @@
+@use "vars" as *;
+
+.header {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 24px;
+  background: $panel;
+
+  &__title { font-size: $text-6; font-weight: $strong-weight; color: $strong; }
+  &__selects { display: flex; gap: 12px; }
+}
+
+// Room round the card the focus scrolls to, for its outline and glow.
+.list { flex: 1; min-height: 0; overflow-y: auto; scroll-padding: 24px 0; }
+
+// isolation: the glow of the focused card lies behind every card, over the page.
+.grid { isolation: isolate; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; padding: 24px; }
+
+.card {
+  display: flex;
+  position: relative;
+  flex-direction: column;
+  padding: 0;
+  text-align: left;
+  // There all along, clear until wanted: an outline that appears from nothing cannot fade in.
+  outline: 1.5px solid transparent;
+  outline-offset: 0;
+
+  &__picture { position: relative; display: block; width: 100%; }
+  &__image { display: block; width: 100%; aspect-ratio: 16 / 10; object-fit: cover; border-radius: $radius $radius 0 0; background: #000; }
+  &__badges { position: absolute; top: 8px; right: 8px; display: flex; flex-direction: row; gap: 4px; }
+  &__badges--left { left: 8px; right: auto; }
+  &__words { display: flex; flex-direction: column; box-sizing: border-box; width: 100%; padding: 8px 10px; }
+  &__name { overflow: hidden; text-overflow: ellipsis; font-weight: $regular; color: $strong; transition: color $fade; }
+  &__detail { font-size: $text-2; font-weight: $regular; color: $sub; transition: color $fade; }
+
+  // As in Steam's library: the focused picture's own colors light up what is around it.
+  &__glow {
+    visibility: hidden;
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    filter: blur(32px);
+    opacity: 0;
+    transition: opacity $blur-fade, visibility $blur-fade;
+    pointer-events: none;
+  }
+  // It comes once the card's own change is complete, and leaves at once.
+  &:focus &__glow { visibility: visible; opacity: .85; transition-delay: $fade-time; }
+  // A thin line on the card's own edge, rounded with the card.
+  &:focus { outline: 1.5px solid $focus; outline-offset: 0; background: $focus; }
+  // Under the pointer: a line as wide as the focused one, a little fainter. The focused card keeps its own.
+  @media (hover: hover) {
+    &:hover:not(:focus) { outline: 1.5px solid rgb(255 255 255 / .7); outline-offset: 0; }
+  }
+  // With its menu open the card stays as under the pointer, which is on the menu by then.
+  &.is-menu:not(:focus) { outline: 1.5px solid rgb(255 255 255 / .7); outline-offset: 0; box-shadow: inset 0 0 0 100px $hover; }
+  &:focus &__name, &:focus &__detail { color: $focus-text; }
+  // Selected: the accent behind and round it. The focus on it keeps its own line.
+  &[aria-pressed="true"] { background: $accent; }
+  &[aria-pressed="true"]:not(:focus):not(:hover):not(.is-menu) { outline-color: $accent; }
+  &[aria-pressed="true"]:not(:focus) { outline-width: 1.5px; outline-style: solid; }
+  &[aria-pressed="true"] &__name, &[aria-pressed="true"] &__detail { color: $strong; }
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-width: 2.25rem;
+  height: 1.125rem;
+  padding: 0 6px;
+  border-radius: $radius;
+  line-height: 1;
+  background: #3d4450;
+  color: $strong;
+  font-size: $text-1;
+  font-weight: $strong-weight;
+
+  &--hdr { background: $hdr; color: #000; }
+  &--dev { background: $accent; }
+
+  // Square, for its icon.
+  &--check {
+    min-width: 1.125rem;
+    padding: 0;
+    background: $accent;
+
+    svg { width: .875rem; height: .875rem; }
+  }
+}
+
+.login {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 260px;
+  margin: 20vh auto;
+  text-align: center;
+
+  &__title { font-size: $text-6; font-weight: $strong-weight; color: $strong; }
+}

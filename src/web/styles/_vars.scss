@@ -1,0 +1,43 @@
+// Steam's colors, sizes of text and bar height, so that the web viewer looks like the pages on the device.
+$accent: #1a9fff;
+$hdr: #f5c542;
+$text: #dcdedf;
+$sub: #8b929a;
+$strong: #fff;
+$surface: #0e141b;
+$panel: #171d25;
+$button: #23262e;
+$line: #3d4450;
+$hover: rgb(255 255 255 / .13);
+$press: rgb(255 255 255 / .18);
+$focus: #fff;
+$focus-text: #0e141b;
+$go: #59bf40; // Steam's button that starts a game: under the cursor on downloading
+$danger: #de3618; // Steam's, under the cursor on what deletes
+$radius: 3px;
+$bar: 40px;
+$icon: 24px;
+// Weights of text. Nothing is bold.
+$regular: 400;
+$strong-weight: 600;
+// How long a change of state takes to show.
+$fade-time: .2s;
+$fade: $fade-time ease;
+// The blurred pictures behind (a card's glow, the image view's filling) come and go more slowly.
+$blur-fade: .35s ease;
+$slide: .25s ease-out;
+// Steam's sizes of text (11, 12, 13, 15, 18 and 22px at the browser's usual 16px), following the reader's setting
+$text-1: .6875rem;
+$text-2: .75rem;
+$text-3: .8125rem;
+$text-4: .9375rem;
+$text-5: 1.125rem;
+$text-6: 1.375rem;
+$font: "Pretendard Variable", system-ui, sans-serif;
+
+@mixin hover {
+  @media (hover: hover) {
+    &:hover { box-shadow: inset 0 0 0 100px $hover; }
+  }
+  &:active { box-shadow: inset 0 0 0 100px $press; }
+}

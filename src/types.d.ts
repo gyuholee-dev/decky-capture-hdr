@@ -18,3 +18,8 @@ declare const __PLUGIN_VERSION__: string;
 declare const __PLUGIN_AUTHOR__: string;
 declare const __PLUGIN_LICENSE__: string;
 declare const __REPO_URL__: string;
+
+declare module "*.png" {
+  const url: string;
+  export default url;
+}

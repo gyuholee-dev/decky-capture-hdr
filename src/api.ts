@@ -26,7 +26,7 @@ export const PRESET_DEFAULTS: Preset[] = [
 
 // The values of the settings page: they apply to every preset.
 export interface Options {
-  captureArea: "game" | "screen" | "clean" | "screenbuffer"; // the game's own picture, what the screen shows, that without overlays, or the screen's buffer
+  captureArea: "game" | "screen" | "screenbuffer"; // the game's own picture, what the screen shows, or the screen's buffer
   toneMapper: "bt.2446a" | "bt.2390" | "spline" | "mobius" | "hable"; // how HDR becomes SDR
   notify: boolean;
   resize: "lanczos" | "bilinear" | "neighbor"; // ffmpeg's names for them
@@ -56,7 +56,7 @@ export const OPTION_DEFAULTS: Options = {
   pngDepth: 16,
   pngColors: 0,
   pngInterlace: false,
-  avifSpeed: 6,
+  avifSpeed: 8,
   avifSubsampling: "444",
   avifDepth: 10,
   avifLossless: true,
@@ -98,7 +98,7 @@ export const listShots = callable<[], Shot[]>("list_shots");
 export const capture = callable<[game: string, appid: number], Captured | null>("capture");
 export const focusedApp = callable<[], number>("focused_app"); // the app on the screen, under any menus
 export const devNamed = callable<[request: string, name: string], void>("dev_named"); // answers the event "dev_name"
-export const webInfo = callable<[], { address: string; password: string; firewall: string; error: string }>("web_info");
+export const webInfo = callable<[], { address: string; password: string; error: string }>("web_info");
 export const getImage = callable<[string], string>("get_image");
 // The numbers are shares of the screen to leave see-through: top, bottom, right, and a box (left, top, right,
 // bottom edge) for what the page draws itself. Returns what went wrong, if anything.
@@ -106,8 +106,9 @@ export const showPicture = callable<[string, number, boolean], { error: string; 
 export const preparePicture = callable<[string], void>("prepare_picture"); // converts ahead, for a quick showPicture
 export const screenReady = callable<[slider: number], void>("screen_ready");
 export const hidePicture = callable<[], void>("hide_picture");
+export const peekPicture = callable<[peeking: boolean], void>("peek_picture");
 export const viewHdr = callable<[boolean], void>("view_hdr"); // the screen is in HDR mode while the viewer is open
-export const deleteShot = callable<[string], Shot[]>("delete_shot");
+export const deleteShots = callable<[string[]], Shot[]>("delete_shots");
 
 // SMB sync. The password goes to the backend only; what comes back says whether one is saved.
 export interface SyncState {

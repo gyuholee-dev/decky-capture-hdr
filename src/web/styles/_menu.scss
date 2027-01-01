@@ -1,0 +1,28 @@
+@use "vars" as *;
+
+.menu-back { position: fixed; inset: 0; z-index: 4; }
+.menu {
+  position: fixed;
+  display: flex;
+  flex-direction: column;
+  min-width: 10rem;
+  overflow: hidden;
+  border-radius: $radius;
+  background: $button;
+  box-shadow: 0 8px 24px rgb(0 0 0 / .6);
+
+  &__item {
+    max-width: none;
+    border-radius: 0;
+    text-align: left;
+    transition: none; // a menu answers at once
+
+    &.is-apart { border-top: 2px solid #000; }
+
+    &:focus, &.is-chosen { outline: 0; background: $focus; color: $focus-text; }
+    &.is-failed { color: $danger; }
+    &.is-danger:focus { background: $danger; color: $strong; }
+    // Without the pointer's veil, which would pale the color.
+    &.is-danger:hover, &.is-danger:active { box-shadow: none; }
+  }
+}

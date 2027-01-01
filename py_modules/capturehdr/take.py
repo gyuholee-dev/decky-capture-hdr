@@ -10,7 +10,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Callable, List, Optional, Set, Tuple
 
-from . import convert, gamescope, hdr, look, overlays, screenbuffer, sharpening
+from . import convert, gamescope, hdr, look, screenbuffer, sharpening
 from .settings import effective
 from .shots import Shots
 
@@ -47,12 +47,9 @@ def _encode(
     extension: str, in_hdr: bool, wide: str, sdr_source: str, wait_for_sdr: Callable[[], None], out: str,
     preset: dict, options: dict, light: Optional[Tuple[int, int]], comment: str, fields: dict, work: str,
 ) -> Tuple[int, int]:
-    """Writes the preset's file, which is not an AVIF. Returns its width and height; the tone mapped picture is ready
-    by then."""
-    if in_hdr and extension == "png":  # made from the capture alone, so it does not wait for the tone mapping
-        size = hdr.to_png(wide, out, preset, options, light, fields)
-        wait_for_sdr()
-        return size
+    """Writes the preset's file, which is not an AVIF. Returns its width and height."""
+    if in_hdr and extension == "png":  # made from the capture alone
+        return hdr.to_png(wide, out, preset, options, light, fields)
     wait_for_sdr()
     if in_hdr:
         return hdr.to_jpg(wide, sdr_source, out, preset, options, light, comment, work)
@@ -103,11 +100,7 @@ def _take(
         hdr_screen = in_buffer and screenbuffer.hdr_screen(runtime_dir)
         # The game's own picture is not sharpened yet; what the screen shows may be.
         sharpened = kind != gamescope.GAME and sharpening.on(runtime_dir)
-        if area == "clean":
-            with overlays.hidden() as show_again:
-                gamescope.capture(capture, kind, runtime_dir, sent=show_again)
-        else:
-            gamescope.capture(capture, kind, runtime_dir)
+        gamescope.capture(capture, kind, runtime_dir)
         # The color table makes a capture of the screen look like the screen. The game's own picture is kept without it,
         # and the screen's buffer has it already.
         table = look.current(runtime_dir) if kind == gamescope.SCREEN else ""  # as it was at the moment of the capture
@@ -117,7 +110,7 @@ def _take(
         capture = tagged
     if hdr_screen:
         primaries, transfer, is_hdr = 9, convert.PQ, True  # BT.2020 PQ, whatever the file says
-        light = hdr.decode_screen(capture, wide, work, limit=sharpened)
+        light = hdr.decode(capture, "", wide, work, direct=True, limit=sharpened)  # the rest on the way is in it already
     else:
         primaries, transfer, light = convert.avif_colors(capture)
         is_hdr = transfer == convert.PQ
@@ -162,19 +155,23 @@ def _take(
         )
         saved.append(path)
 
-    def make_sdr() -> None:
-        convert.to_sdr(capture, wide if is_hdr else "", sdr_source, options["toneMapper"])
-        convert.thumbnail(sdr_source, thumbnail)
 
     out = claim_path(folder, stem, extension)
     claimed.append(out)
-    # The tone mapping runs beside the encoding: an HDR PNG and an AVIF need only the decoded capture.
-    with ThreadPoolExecutor(1) as pool:
-        sdr = pool.submit(make_sdr)
+    # An AVIF and an HDR PNG need only the decoded capture; the others also need it tone mapped at full size.
+    needs_sdr = extension != "avif" and not (in_hdr and extension == "png")
+    pictures = (capture, wide if is_hdr else "")
+    # The thumbnail, and the tone mapping, run beside the encoding.
+    with ThreadPoolExecutor(2) as pool:
+        small = pool.submit(convert.thumbnail, *pictures, thumbnail, options["toneMapper"])
+        sdr = pool.submit(convert.to_sdr, *pictures, sdr_source, options["toneMapper"]) if needs_sdr else None
         if extension == "avif":
             width, height, _hdr = convert.to_avif(wide, out, preset, options, comment, work, primaries, transfer, light)
             size = width, height
-            sdr.result()  # the thumbnail is made with it
         else:
-            size = _encode(extension, in_hdr, wide, sdr_source, sdr.result, out, preset, options, light, comment, fields, work)
+            size = _encode(
+                extension, in_hdr, wide, sdr_source, sdr.result if sdr else lambda: None, out, preset, options, light,
+                comment, fields, work,
+            )
+        small.result()
         record(out, extension, size, in_hdr)

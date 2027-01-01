@@ -41,6 +41,19 @@ def save_picture(source: str, out: str, *arguments: str, input_format: Sequence[
     ffmpeg(source, *arguments, "-frames:v", "1", "-update", "1", out, input_format=input_format)
 
 
+def raw_10bit(source: str, out: str, filters: Sequence[str] = ()) -> None:
+    """A picture as raw 10 bit pixels (x2bgr10le), with its values kept. Asked for x2bgr10le straight from 16 bits,
+    ffmpeg raises them by a step or two, which on a PQ picture is some 2% of light; by way of planar 10 bit it does
+    not."""
+    chain = [*filters, "format=gbrp10le"]
+    with open(source, "rb") as handle:
+        head = handle.read(25)
+    if head[1:4] == b"PNG" and head[24] <= 8:  # ffmpeg widens 8 bits by shifting them, which falls short of full scale
+        fill = "val*257/256"
+        chain = ["format=rgb48le", "lutrgb=r=%s:g=%s:b=%s" % (fill, fill, fill), *chain]
+    ffmpeg(source, "-vf", ",".join(chain), "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "x2bgr10le", out)
+
+
 def decode_avif(source: str, out: str, depth: int) -> None:
     """An AVIF file as a PNG. A 16 bit one is only read again, so it is not compressed."""
     run(["avifdec", "-d", str(depth), *(["--png-compress", "0"] if depth == 16 else []), source, out])
@@ -94,15 +107,12 @@ def png_pixels(filters: List[str], options: dict, depth: int) -> Tuple[List[str]
     return [chain + ";[a]palettegen=max_colors=%d:reserve_transparent=0[p];[b][p]paletteuse" % options["pngColors"]], "pal8"
 
 
-def to_sdr(source: str, wide: str, out: str, tone_mapper: str) -> None:
-    """An 8 bit sRGB PNG of a capture. An HDR one is read from `wide`, its PQ PNG with its light level (hdr.decode)."""
-    if not wide:
-        decode_avif(source, out, 8)
-        return
+def _tone_map(wide: str, out: str, tone_mapper: str, before: str = "", arguments: Sequence[str] = ()) -> None:
+    """An SDR picture of a PQ PNG, `before` the mapping changed by these filters."""
     mapping = "libplacebo=tonemapping=%s:peak_detect=0:colorspace=gbr:color_primaries=bt709" % tone_mapper
     mapping += ":color_trc=iec61966-2-1:range=pc:format=rgb24"
     try:
-        save_picture(wide, out, "-vf", mapping)
+        save_picture(wide, out, "-vf", before + mapping, *arguments)
         return
     except RuntimeError:
         logging.getLogger(__name__).warning("libplacebo failed, clipping at %d nits", SDR_WHITE, exc_info=True)
@@ -110,7 +120,15 @@ def to_sdr(source: str, wide: str, out: str, tone_mapper: str) -> None:
         "zscale=tin=smpte2084:pin=bt2020:min=gbr:rin=full:t=linear:npl=%d,format=gbrpf32le,"
         "zscale=p=bt709,tonemap=clip:desat=0,zscale=t=iec61966-2-1:m=gbr:r=pc,format=rgb24" % SDR_WHITE
     )
-    save_picture(wide, out, "-vf", chain)
+    save_picture(wide, out, "-vf", before + chain, *arguments)
+
+
+def to_sdr(source: str, wide: str, out: str, tone_mapper: str) -> None:
+    """An 8 bit sRGB PNG of a capture. An HDR one is read from `wide`, its PQ PNG with its light level (hdr.decode)."""
+    if not wide:
+        decode_avif(source, out, 8)
+        return
+    _tone_map(wide, out, tone_mapper)
 
 
 def to_jpg(source: str, out: str, preset: dict, options: dict, comment: str) -> Tuple[int, int]:
@@ -188,5 +206,13 @@ def to_avif(
     return size[0], size[1], hdr
 
 
-def thumbnail(source: str, out: str) -> None:
-    save_picture(source, out, "-vf", "scale=480:-2:flags=lanczos", "-q:v", "5")
+def thumbnail(source: str, wide: str, out: str, tone_mapper: str) -> None:
+    """A small SDR JPG of a capture, `wide` as for to_sdr. An HDR one is shrunk first, so that far fewer pixels are
+    tone mapped."""
+    shrink, encoding = "scale=480:-2:flags=lanczos", ["-q:v", "5"]
+    if wide:
+        _tone_map(wide, out, tone_mapper, shrink + ",", encoding)
+        return
+    full = out + ".png"
+    decode_avif(source, full, 8)
+    save_picture(full, out, "-vf", shrink, *encoding)

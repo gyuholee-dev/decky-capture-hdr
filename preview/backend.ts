@@ -46,12 +46,12 @@ export async function call(name: string, args: unknown[]): Promise<unknown> {
   if (name === "save_settings") return (settings = args[0] as Settings);
   if (name === "reset_settings") return (settings = DEFAULTS);
   if (name === "list_shots") return shots;
-  if (name === "web_info") return { address: "http://192.168.0.10:8477", password: "k7m2qx9a", firewall: "sudo ufw allow from 192.168.0.0/24 to any port 8477 proto tcp", error: "" };
+  if (name === "web_info") return { address: "http://192.168.0.10:8477", password: "k7m2qx9a", error: "" };
   if (name === "get_image") return shots.find((shot) => shot.id === args[0])?.url ?? "";
   if (name === "capture") return null;
   if (name === "show_picture") return new Promise(() => {}); // no window here: the page's own picture stays
-  if (name === "screen_ready" || name === "hide_picture" || name === "prepare_picture" || name === "view_hdr") return null;
-  if (name === "delete_shot") return (shots = shots.filter((shot) => shot.id !== args[0]));
+  if (name === "screen_ready" || name === "hide_picture" || name === "peek_picture" || name === "prepare_picture" || name === "view_hdr") return null;
+  if (name === "delete_shots") return (shots = shots.filter((shot) => !(args[0] as string[]).includes(shot.id)));
   if (name === "get_sync") return sync;
   if (name === "save_sync") {
     const { password, ...patch } = args[0] as SyncPatch;

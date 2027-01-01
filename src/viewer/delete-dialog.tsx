@@ -20,7 +20,7 @@ export function DeleteDialog({ closeModal, onDelete, children }: { closeModal?()
   };
   return (
     <ModalRoot closeModal={closeModal}>
-      <div style={{ fontSize: 22, fontWeight: 700, color: "#fff", paddingBottom: 8 }}>{strings.removeTitle}</div>
+      <div style={{ fontSize: 22, fontWeight: 600, color: "#fff", paddingBottom: 8 }}>{strings.removeTitle}</div>
       <div style={{ paddingBottom: 16 }}>{children}</div>
       <div ref={buttons}>
         <Focusable onGamepadDirection={takeAll}>

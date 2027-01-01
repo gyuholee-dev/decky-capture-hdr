@@ -1,0 +1,20 @@
+@use "vars" as *;
+
+.confirm {
+  box-sizing: border-box;
+  width: min(26rem, calc(100vw - 32px));
+  padding: 20px 24px;
+  border: 0;
+  border-radius: $radius;
+  background: $panel;
+  color: $strong;
+
+  &::backdrop { background: rgb(0 0 0 / .7); }
+
+  &__title { font-size: $text-5; font-weight: $strong-weight; }
+  &__text { margin: 8px 0 20px; font-weight: $regular; }
+  &__buttons { display: flex; justify-content: flex-end; gap: 12px; }
+  &__buttons button { min-width: 7.5rem; }
+  &__buttons button.is-danger:hover, &__buttons button.is-danger:focus-visible, &__buttons button.is-danger:focus { background: $danger; color: $strong; }
+  &__buttons button.is-danger:hover, &__buttons button.is-danger:active { box-shadow: none; }
+}

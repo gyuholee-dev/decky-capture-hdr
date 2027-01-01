@@ -1,0 +1,32 @@
+@use "vars" as *;
+
+.strip {
+  position: relative; // the cells' places are counted from it
+  display: flex;
+  flex-direction: row;
+  flex: none;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 8px 16px;
+  background: $surface;
+  scrollbar-width: none;
+
+  &__cell {
+    flex: none;
+    width: 112px;
+    height: 70px;
+    overflow: hidden;
+    padding: 0;
+    background: #000;
+    opacity: .5;
+    outline: 1.5px solid transparent;
+    outline-offset: -1.5px;
+
+    &.is-open { opacity: 1; outline-color: $focus; }
+    @media (hover: hover) {
+      &:hover { opacity: 1; box-shadow: none; }
+    }
+  }
+  &__image { display: block; width: 100%; height: 100%; object-fit: cover; }
+  &__cell.is-open &__image { padding: 1.5px; box-sizing: border-box; }
+}

@@ -85,6 +85,9 @@ class HdrView:
         self.asked = 0  # counts show and hide requests: an older show gives up
         self.viewing = False  # the viewer is open
         self.standby = False  # the screen stays in HDR mode and the window waits
+        self.picture = ""  # the command that put up the picture now shown
+        self.peeking = False  # the window is to step aside for a moment, to show what lies under it
+        self.peeked = False  # it has
 
     # --- what the plugin asks for ---------------------------------------------------------------------------
 
@@ -143,7 +146,9 @@ class HdrView:
                     if turn != self.asked:
                         return []
                     self._signal(True)  # before the picture is up, to give others time to step aside
-                answer = self._tell(self._window(), "show %d %d %d %d %s" % (not is_hdr, mode, width, height, raw), "shown")
+                line = "show %d %d %d %d %s" % (not is_hdr, mode, width, height, raw)
+                answer = self._tell(self._window(), line, "shown")
+                self.picture, self.peeked = line, False
                 with self.state_lock:
                     if turn == self.asked:
                         self._force_output()  # in the viewer it is already; only now, so that a change shows the picture
@@ -154,10 +159,29 @@ class HdrView:
                 self.hide()
                 raise
 
+    def follow_peek(self) -> None:
+        """Takes the picture off the screen, or puts it back, as self.peeking, which the caller has just set, says.
+        While it is off, whoever lifted a color adjustment for it has that back: the screen is as without the viewer."""
+        with self.window_lock:
+            if self.peeking == self.peeked or not self.picture or not self._running():
+                return
+            if self.peeking:
+                self._tell(self.process, "blank", "shown")
+                self.peeked = True
+                time.sleep(OFF_SCREEN)  # the adjustment is not to come back onto the picture
+                if self.peeking:
+                    with self.state_lock:
+                        self._signal(False)
+            else:
+                with self.state_lock:
+                    self._signal(True)
+                self._tell(self.process, self.picture, "shown")
+                self.peeked = False
+
     def prepare(self, source: str, is_hdr: bool, fresh: bool = False) -> tuple:
         """Converts the picture to the window's pixels, once unless `fresh`. Returns the file, its width and its height."""
         with self.convert_lock:
-            key = "%s %d" % (source, os.stat(source).st_mtime_ns)
+            key = "%s %d 2" % (source, os.stat(source).st_mtime_ns)  # 2: the values are kept (convert.raw_10bit)
             start = os.path.join(self.cache, hashlib.sha1(key.encode()).hexdigest())
             for raw in [] if fresh else glob.glob(start + "-*x*.raw"):
                 os.utime(raw)
@@ -191,6 +215,7 @@ class HdrView:
         with self.window_lock:
             if turn != self.asked:
                 return  # a newer request has the window
+            self.picture, self.peeking, self.peeked = "", False, False
             if self._running():
                 try:
                     self._tell(self.process, "blank", "shown")  # it gives up its place under Steam's page
@@ -323,7 +348,10 @@ class HdrView:
             convert.decode_avif(source, decoded, 16 if is_hdr else 8)
             source = decoded
         size = convert.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=p=0:s=x", source])
-        convert.ffmpeg(source, "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "x2bgr10le", out)
+        if is_hdr:
+            convert.raw_10bit(source, out)
+        else:
+            convert.ffmpeg(source, "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "x2bgr10le", out)
         width, height = size.decode().split()[0].split("x")[:2]
         return int(width), int(height)
 
