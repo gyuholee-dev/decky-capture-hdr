@@ -173,9 +173,14 @@ export function Viewer() {
         onButtonUp={(event: GamepadEvent) => event.detail.button === GamepadButton.SECONDARY && letGo()}
         style={{ height: "100%", boxSizing: "border-box", overflowY: "auto", paddingTop: 40, scrollPaddingTop: 48, scrollPaddingBottom: 40, background: "#0e141b" }}
       >
+        {/* Steam's bars are see-through: over these they are not. Beside the list, so that a picture that shows what lies
+            under the page takes them out of sight with it. */}
+        {[{ top: 0, height: 40 }, { bottom: 0, height: 42 }].map((place, index) => (
+          <div key={index} style={{ position: "fixed", left: 0, right: 0, zIndex: 10, background: "#0e141b", pointerEvents: "none", ...place }} />
+        ))}
         {/* The list takes no cursor while a picture is over it. */}
         <Focusable {...({ childFocusDisabled: open >= 0 } as {})}>
-          <Focusable onFocus={() => toEnd(false)} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, padding: "8px 24px" }}>
+          <Focusable onFocus={() => toEnd(false)} style={{ position: "relative", zIndex: 1, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, padding: "8px 24px", background: "#0e141b" }}>
             <div style={{ fontSize: 22, fontWeight: 600, color: "#fff", whiteSpace: "nowrap" }}>
               {strings.viewerTitle}
               {shots && <span style={{ marginLeft: 16, fontSize: 14, fontWeight: 400, color: "#8b929a" }}>{[folder, totals(sorted)].filter(Boolean).join(" · ")}</span>}

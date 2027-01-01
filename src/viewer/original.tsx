@@ -6,7 +6,7 @@ import { getImage, peekPicture, Shot } from "../api";
 import { useCursor } from "../cursor";
 import { takeAll } from "../edges";
 import { useWindow } from "../hdr-overlay";
-import { useDarkSteamHints, useHiddenSteamHeader, useHiddenSteamHints, useOverlayState, useSeeThrough, useShoulderHintsFirst, useSideMenu } from "../steam";
+import { useDarkSteamHints, useHiddenSteamHeader, useHiddenSteamHints, useOverlayState, useSeeThrough, useShoulderHintsFirst, useSideMenu, useSideMenuTopBar } from "../steam";
 import { strings } from "../strings";
 import { HeatLegend } from "./heat-legend";
 import { BOX, InfoBox } from "./info-box";
@@ -53,6 +53,7 @@ export function Original({ shots, index, onIndex, onClose, onSend, onDelete }: {
   useOverlayState();
   useSeeThrough(root, drawn);
   useDarkSteamHints(root, BOX);
+  const topBar = useSideMenuTopBar(root, menu);
   // While RT is held the picture and everything about it step aside, and the screen under the viewer is seen. The page
   // is only made clear, not taken away: it has to keep the cursor to be told that RT is let go.
   const [peek, setPeek] = useState(false);
@@ -149,6 +150,11 @@ export function Original({ shots, index, onIndex, onClose, onSend, onDelete }: {
           )}
           <img src={original.id === shot.id && original.url ? original.url : shot.url} style={{ position: "relative", width: "100%", height: "100%", objectFit: "contain", display: "block", visibility: drawn ? "hidden" : "visible" }} />
         </div>
+        {/* With one of Steam's side menus open its bars show over the picture: black behind them, not see-through. */}
+        {topBar &&
+          [{ top: 0, height: 40 }, { bottom: 0, height: 42 }].map((place, index) => (
+            <div key={index} style={{ position: "absolute", left: 0, right: 0, background: "#000", pointerEvents: "none", ...place }} />
+          ))}
         {hints && <InfoBox shot={shot} measures={mode !== 0 && !failed ? measures : null} />}
         {/* Above Steam's button hints, which are shown together with it. */}
         {hints && !failed && <HeatLegend mode={mode} bottom={56} />}

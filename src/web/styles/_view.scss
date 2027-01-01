@@ -90,9 +90,12 @@
   display: flex;
 
   &__button { min-width: 7em; }
+  &__button.is-busy { background: $focus; color: $focus-text; } // copying, and copied
   &__button.is-failed { color: $danger; }
   .copy-frame { position: absolute; inset: 0; width: 100%; height: 100%; }
   &:hover .button { box-shadow: inset 0 0 0 100px $hover; }
 }
 .spinner { display: inline-block; width: .875em; height: .875em; margin-right: 6px; vertical-align: -.1em; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin .7s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
+// Where the spinner was, once the copy is made.
+.copied-mark { width: 1.4em; height: 1.4em; margin: -.2em 6px -.2em 0; vertical-align: -.25em; color: $accent; }

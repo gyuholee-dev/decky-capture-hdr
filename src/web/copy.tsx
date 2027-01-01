@@ -5,6 +5,7 @@
 import { CSSProperties, forwardRef, useState } from "react";
 
 import { strings } from "../strings";
+import { CHECK } from "./icons";
 import type { WebShot } from "./main";
 import { sdrPicture } from "./sdr";
 
@@ -12,7 +13,16 @@ export type CopyState = "" | "copying" | "copied" | "failed";
 
 export function CopyLabel({ state }: { state: CopyState }) {
   if (state === "copying") return <><span className="spinner" />{strings.copying}</>;
-  return <>{state === "copied" ? strings.copied : state === "failed" ? strings.copyFailed : strings.copy}</>;
+  if (state === "copied")
+    return (
+      <>
+        <svg className="copied-mark" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+          <path d={CHECK} />
+        </svg>
+        {strings.copied}
+      </>
+    );
+  return <>{state === "failed" ? strings.copyFailed : strings.copy}</>;
 }
 
 interface Props {
@@ -92,7 +102,7 @@ export function CopyButton({ shot }: { shot: WebShot }) {
   };
   return (
     <span className="copy">
-      <button className={`button copy__button ${state === "failed" ? "is-failed" : ""}`} tabIndex={-1}>
+      <button className={`button copy__button ${state === "failed" ? "is-failed" : state ? "is-busy" : ""}`} tabIndex={-1}>
         <CopyLabel state={state} />
       </button>
       <CopyFrame shot={shot} onState={change} />

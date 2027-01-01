@@ -18,6 +18,35 @@ export function useSideMenu() {
   return menu;
 }
 
+// Whether Steam's top bar is up for a side menu. It stays a while after the menu is closed (about 250ms), and then is
+// gone at once: what lies behind it for the menu is to go with it, not before.
+export function useSideMenuTopBar(element: { current: Element | null }, menu: number) {
+  const [up, setUp] = useState(false);
+  useEffect(() => {
+    if (menu > 0) {
+      setUp(true);
+      return;
+    }
+    const page = element.current?.ownerDocument;
+    const View = page?.defaultView;
+    const bar = page?.querySelector(".GamepadMode.FlexGrowUniversalSearch");
+    if (!View || !bar) {
+      setUp(false);
+      return;
+    }
+    const since = Date.now();
+    let frame = 0;
+    const look = () => {
+      // A bar that stays for another reason does not keep it for ever.
+      if (View.getComputedStyle(bar).opacity === "0" || Date.now() - since > 1000) setUp(false);
+      else frame = View.requestAnimationFrame(look);
+    };
+    look();
+    return () => View.cancelAnimationFrame(frame);
+  }, [menu]);
+  return menu > 0 || up;
+}
+
 // Steam lays its button hints out in an order of its own, Y before the shoulder buttons, and takes no other. They
 // are put in the plugin's order on screen: the shoulder buttons' two hints first, and what came right before them
 // with what comes after. `previous` and `next` are the texts of those two hints.
