@@ -14,27 +14,17 @@ import { CheckIcon } from "../icons";
 
 const coverSteamBars = 7001; // the button hints are at 7000
 
-// Tells when what holds it (a submenu, a dialog) is gone. In a submenu it also puts the cursor on the last entry,
-// Steam's Cancel, so that pressing A twice never reaches delete.
-export function Gone({ onGone, startOnLast }: { onGone(): void; startOnLast?: boolean }) {
-  const mark = useRef<HTMLSpanElement>(null);
+// Tells when what holds it (a submenu, a dialog) is gone.
+export function Gone({ onGone }: { onGone(): void }) {
   useEffect(() => () => onGone(), []);
-  useEffect(() => {
-    if (!startOnLast) return;
-    const timer = setTimeout(() => {
-      const entries = mark.current?.parentElement?.querySelectorAll<HTMLElement>("[tabindex]");
-      entries?.[entries.length - 1]?.focus();
-    }, 100);
-    return () => clearTimeout(timer);
-  }, []);
-  return <span ref={mark} style={{ display: "none" }} />;
+  return null;
 }
 
 // One screenshot over the whole screen with a box about it, Steam's button hints and, if chosen, its analysis laid over it,
-// which Y takes away and brings back, as a touch in the middle does; a touch at either side changes the picture.
-// The picture is drawn by the backend's window under Steam's page, HDR in HDR. A opens a submenu of actions, X chooses how an HDR picture is shown, the shoulder buttons change the picture. While one of
+// which A takes away and brings back, as a touch in the middle does; a touch at either side changes the picture.
+// The picture is drawn by the backend's window under Steam's page, HDR in HDR. Start opens a submenu of actions, X chooses how an HDR picture is shown, the shoulder buttons change the picture, Y does nothing. While one of
 // Steam's menus is open, its top bar and button hints show with it.
-export function Original({ shots, index, onIndex, onClose, onDelete }: { shots: Shot[]; index: number; onIndex(index: number): void; onClose(): void; onDelete(shot: Shot, watch: () => ReactNode): void }) {
+export function Original({ shots, index, onIndex, onClose, onSend, onDelete }: { shots: Shot[]; index: number; onIndex(index: number): void; onClose(): void; onSend(shot: Shot, watch: () => ReactNode): void; onDelete(shot: Shot, watch: () => ReactNode): void }) {
   const shot = shots[index];
   const root = useRef<HTMLDivElement>(null);
   const here = useCursor(true); // the cursor starts in the viewer
@@ -87,7 +77,7 @@ export function Original({ shots, index, onIndex, onClose, onDelete }: { shots: 
     if (event.detail.button === GamepadButton.BUMPER_LEFT) step(-1);
     if (event.detail.button === GamepadButton.BUMPER_RIGHT) step(1);
   };
-  // A touch on the left or right quarter of the screen changes the picture; in between, it does what Y does.
+  // A touch on the left or right quarter of the screen changes the picture; in between, it does what A does.
   const onTouch = (event: MouseEvent<HTMLDivElement>) => {
     event.stopPropagation(); // not an A press
     const box = event.currentTarget.getBoundingClientRect();
@@ -96,15 +86,16 @@ export function Original({ shots, index, onIndex, onClose, onDelete }: { shots: 
     else if (at > 0.75) step(1);
     else toggle();
   };
-  const watch = (startOnLast?: boolean) => {
+  const watch = () => {
     setDialogs((count) => count + 1);
-    return <Gone startOnLast={startOnLast} onGone={() => setDialogs((count) => count - 1)} />;
+    return <Gone onGone={() => setDialogs((count) => count - 1)} />;
   };
   const openSubmenu = () => {
-    const gone = watch(true);
+    const gone = watch();
     showContextMenu(
       <Menu label={shot.game || strings.unsorted} cancelText={strings.cancel}>
         {gone}
+        <MenuItem onSelected={() => onSend(shot, watch)}>{strings.sendToWeb}</MenuItem>
         <MenuItem tone="destructive" onSelected={() => onDelete(shot, watch)}>{strings.remove}</MenuItem>
       </Menu>,
     );
@@ -133,8 +124,8 @@ export function Original({ shots, index, onIndex, onClose, onDelete }: { shots: 
     <div ref={root}>
       <Focusable
         {...here}
-        onActivate={openSubmenu}
-        onOKActionDescription={strings.select}
+        onActivate={toggle}
+        onOKActionDescription={strings.fullScreen}
         onCancel={onClose}
         onButtonDown={onButtonDown}
         onButtonUp={(event: { detail: { button: number } }) => event.detail.button === GamepadButton.TRIGGER_RIGHT && look(false)}
@@ -142,13 +133,21 @@ export function Original({ shots, index, onIndex, onClose, onDelete }: { shots: 
         actionDescriptionMap={{ [GamepadButton.BUMPER_LEFT]: strings.previous, [GamepadButton.BUMPER_RIGHT]: strings.next }}
         onGamepadDirection={takeAll}
         onSecondaryButton={shot.hdr ? openHdrMenu : undefined}
-        onSecondaryActionDescription={shot.hdr ? strings.hdrInfo : undefined}
-        onOptionsButton={toggle}
-        onOptionsActionDescription={hints ? strings.hide : strings.show}
+        onSecondaryActionDescription={shot.hdr ? strings.imageInfo : undefined}
+        onOptionsButton={() => {}} // taken, so that it does not reach what lies behind the viewer
+        onMenuButton={openSubmenu}
+        onMenuActionDescription={strings.menu}
         style={{ position: "fixed", top: 0, left: 0, right: 0, bottom: 0, zIndex: under ? 100 : coverSteamBars, background: drawn ? "transparent" : "#000", opacity: peek ? 0 : 1 }}
       >
-        <div onClick={onTouch} style={{ position: "absolute", inset: 0 }}>
-          <img src={original.id === shot.id && original.url ? original.url : shot.url} style={{ width: "100%", height: "100%", objectFit: "contain", display: "block", visibility: drawn ? "hidden" : "visible" }} />
+        <div onClick={onTouch} style={{ position: "absolute", overflow: "hidden", inset: 0 }}>
+          {/* The window draws the blurred filling itself; the page does only where there is no window. */}
+          {failed && (
+            <>
+              <img src={shot.url} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", filter: "blur(35px)" }} />
+              <div style={{ position: "absolute", inset: 0, background: "rgba(0, 0, 0, 0.6)" }} />
+            </>
+          )}
+          <img src={original.id === shot.id && original.url ? original.url : shot.url} style={{ position: "relative", width: "100%", height: "100%", objectFit: "contain", display: "block", visibility: drawn ? "hidden" : "visible" }} />
         </div>
         {hints && <InfoBox shot={shot} measures={mode !== 0 && !failed ? measures : null} />}
         {/* Above Steam's button hints, which are shown together with it. */}

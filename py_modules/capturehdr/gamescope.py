@@ -88,11 +88,13 @@ def _request(socket_path: str, path: str, kind: int, timeout: float) -> None:
 _IN_CLOSE_WRITE, _IN_MOVED_TO = 0x8, 0x80
 
 
-class _Written:
-    """Waits, by inotify, until a file has been written and closed, or moved into place."""
+class Written:
+    """Waits, by inotify, until a file has been written and closed, or moved into place: the one at `path`, or one of
+    `others` beside it."""
 
-    def __init__(self, path: str):
-        self.folder, self.name = os.path.split(os.path.abspath(path))
+    def __init__(self, path: str, *others: str):
+        self.folder, name = os.path.split(os.path.abspath(path))
+        self.names = {os.fsencode(one) for one in (name, *map(os.path.basename, others))}
 
     def __enter__(self):
         libc = ctypes.CDLL(None, use_errno=True)
@@ -114,7 +116,7 @@ class _Written:
             while offset < len(data):
                 _watch, _mask, _cookie, length = struct.unpack_from("iIII", data, offset)
                 offset += 16
-                if data[offset : offset + length].rstrip(b"\0") == os.fsencode(self.name):
+                if data[offset : offset + length].rstrip(b"\0") in self.names:
                     return
                 offset += length
         raise CaptureError("gamescope wrote no screenshot")
@@ -127,7 +129,7 @@ def capture(target: str, kind: int, runtime_dir: str, timeout: float = 8.0) -> N
     link = "/tmp/capturehdr-%d-%d%s" % (os.getpid(), next(_count), os.path.splitext(target)[1])
     os.symlink(target, link)
     try:
-        with _Written(target) as written:  # watching from before the request, so that nothing is missed
+        with Written(target) as written:  # watching from before the request, so that nothing is missed
             _request(os.path.join(runtime_dir, "gamescope-0"), link, kind, timeout)
             written.wait(timeout)
     except OSError as error:

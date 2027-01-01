@@ -45,7 +45,7 @@ export function Footer({ hints }: { hints: Hint[] }) {
         );
         const id = button ?? keys!.join("+");
         return onPress ? (
-          // The pointer leaves the focus where it is, so that Enter stays the A button.
+          // The pointer leaves the focus where it is, so that Space stays the A button.
           <button key={id} className="footer__key" tabIndex={-1} onMouseDown={(event) => event.preventDefault()} onClick={onPress}>
             {words}
           </button>

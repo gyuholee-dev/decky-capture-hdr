@@ -17,7 +17,7 @@ TONE_MAPPERS = ("bt.2446a", "bt.2390", "spline", "mobius", "hable")  # names of 
 OPTION_DEFAULTS = {
     "captureArea": "game",
     "toneMapper": "bt.2446a",
-    "notify": True,
+    "replaceSteamNotify": False,  # the notice of a screenshot is CaptureHDR's, at the capture, in place of Steam's
     "resize": "lanczos",
     "advancedOptions": False,
     "jpgSubsampling": "444",

@@ -1,13 +1,13 @@
-import { addEventListener, removeEventListener } from "@decky/api";
+import { addEventListener, removeEventListener, toaster } from "@decky/api";
 import { Dropdown, Focusable, GamepadButton, GamepadEvent, Menu, MenuItem, Navigation, showContextMenu, showModal } from "@decky/ui";
 import { ReactNode, useEffect, useMemo, useRef, useState } from "react";
 
-import { deleteShots, getSettings, listShots, Shot, viewHdr } from "../api";
+import { deleteShots, getSettings, listShots, saveSettings, sendToWeb, Shot, viewHdr } from "../api";
 import { wrapInRow } from "../edges";
 import { strings } from "../strings";
 import { Card } from "./card";
 import { DEV, listed, Sort, SORTS, UNSORTED, shownFolder } from "./listing";
-import { DeleteDialog } from "./delete-dialog";
+import { ConfirmDialog, DeleteDialog } from "./delete-dialog";
 import { Gone, Original } from "./original";
 import { totals } from "./shot-text";
 
@@ -91,6 +91,29 @@ export function Viewer() {
       </DeleteDialog>,
     );
 
+  // Sends the screenshot to the web viewer. With that off, it is asked first whether to turn it on.
+  const send = async (shot: Shot, watch?: () => ReactNode) => {
+    const deliver = async () => {
+      const { error } = await sendToWeb(shot.id);
+      toaster.toast(error ? { title: strings.sendFailed, body: error } : { title: strings.sentToWeb, body: shot.game || strings.unsorted });
+    };
+    const settings = await getSettings(); // as it is now: it may have been changed since the page came up
+    if (settings.web) return deliver();
+    showModal(
+      <ConfirmDialog
+        title={strings.webEnableTitle}
+        action={strings.webEnable}
+        onConfirm={async () => {
+          await saveSettings({ ...(await getSettings()), web: true }); // answers once the server is up, or has failed
+          await deliver();
+        }}
+      >
+        {strings.webEnableDescription}
+        {watch?.()}
+      </ConfirmDialog>,
+    );
+  };
+
   const marked = sorted.filter((shot) => selected.has(shot.id));
   const allSelected = sorted.length > 0 && marked.length === sorted.length;
   // X selects the card under the cursor, or unselects it. While it is held, the cards the cursor moves on to follow.
@@ -129,6 +152,7 @@ export function Viewer() {
     showContextMenu(
       <Menu label={shot.game || strings.unsorted} cancelText={strings.cancel}>
         <MenuItem onSelected={() => setOpenId(shot.id)}>{strings.view}</MenuItem>
+        <MenuItem onSelected={() => send(shot)}>{strings.sendToWeb}</MenuItem>
         <MenuItem tone="destructive" onSelected={() => remove([shot.id], strings.removeDescription)}>{strings.remove}</MenuItem>
         {marked.length > 0 && (
           <MenuItem tone="destructive" onSelected={() => remove(marked.map((other) => other.id), strings.removeSelectedDescription.replace("{n}", String(marked.length)))}>
@@ -219,6 +243,7 @@ export function Viewer() {
               setAt(sorted[open].id);
               setOpenId(null);
             }}
+            onSend={send}
             onDelete={(shot, watch) => confirmDelete([shot.id], strings.removeDescription, watch)}
           />
         )}

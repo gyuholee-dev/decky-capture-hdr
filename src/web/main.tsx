@@ -15,6 +15,7 @@ import { Item, Menu, MenuAt } from "./menu";
 import { setToneMapper } from "./sdr";
 import { pressed } from "./keys";
 import { Select } from "./select";
+import { Notices } from "./notices";
 import { View } from "./view";
 import "./assets/pretendard/pretendardvariable-dynamic-subset.css";
 import "./assets/pretendard/Pretendard-OFL.txt"; // goes out with the fonts
@@ -66,11 +67,17 @@ function App() {
   const [asking, setAsking] = useState<{ ids: string[]; marked: boolean } | null>(null); // whether to delete these
   const [menu, setMenu] = useState<MenuAt | null>(null);
   const focusNext = useRef(""); // the card for the focus once the list is read again after deleting
+  const known = useRef<Set<string> | null>(null); // the screenshots of the list as last read
+  const [arrived, setArrived] = useState<string | null>(null); // the newest that joined it since the page came up, for its notice
   const load = useCallback(async () => {
     const response = await fetch("api/shots");
     setLocked(response.status === 401);
     if (!response.ok) return;
     const list: WebShot[] = await response.json();
+    const before = known.current;
+    known.current = new Set(list.map((shot) => shot.id));
+    const joined = before ? list.filter((shot) => !before.has(shot.id)).sort(SORTS.oldest) : [];
+    if (joined.length) setArrived(joined[joined.length - 1].id);
     setShots(list);
     setDeveloping(response.headers.get("X-CaptureHDR-Dev") === "1");
     // The folder screenshots are saved in, encoded: a header holds ASCII only.
@@ -260,6 +267,7 @@ function App() {
         event.preventDefault();
         askRemove();
       } else if (pressed(event) === "A" && from < 0) {
+        event.preventDefault(); // or the browser scrolls
         (card(at) ?? cards[0])?.focus();
       }
     };
@@ -366,6 +374,19 @@ function App() {
             // Lets go of the selection.
             { button: "B", label: strings.cancel, onPress: () => setSelected(new Set()) },
           ]}
+        />
+      )}
+      {shots && (
+        <Notices
+          shots={shots}
+          arrived={arrived}
+          onArrivedDone={() => setArrived(null)}
+          onChanged={load}
+          onOpen={(id) => {
+            const shot = shots.find((one) => one.id === id)!;
+            if (!listed(shot, game)) setGame(""); // it is to be seen whatever is listed
+            if (openId !== id) show(id);
+          }}
         />
       )}
       {menu && <Menu key={`${menu.x},${menu.y}`} {...menu} onClose={() => setMenu(null)} />}

@@ -5,10 +5,9 @@ import { CSSProperties, MouseEvent, useEffect, useRef, useState } from "react";
 import type { WebShot } from "./main";
 import { sourceOf } from "./strip";
 
-// The graphs stand at the bottom corners, as large as on the plugin's viewer relative to the picture.
-const PART = 0.4687 / 1920; // of the picture's width, per texture pixel
-const DIAGRAM_WIDTH = 836 * PART * 100;
-const WAVE_WIDTH = ((2130 * 937) / 1150) * PART * 100;
+// The graphs stand at the bottom corners of the whole stage, at one size whatever the window's and as high as each other.
+const DIAGRAM_WIDTH = 240;
+const WAVE_WIDTH = Math.round((((DIAGRAM_WIDTH * 937) / 836) * 2130) / 1150); // their pictures are 836×937 and 2130×1150
 
 export interface Drawn {
   heat?: ImageData;
@@ -62,9 +61,9 @@ export function Slide(props: {
           />
         )}
         {drawn.heat && <Pixels className="view__fill" image={drawn.heat} />}
-        {drawn.diagram && <Pixels className="view__graph view__graph--diagram" image={drawn.diagram} style={{ width: `${DIAGRAM_WIDTH}%` }} />}
-        {drawn.wave && <Pixels className="view__graph view__graph--wave" image={drawn.wave} style={{ width: `${WAVE_WIDTH}%` }} />}
       </div>
+      {drawn.diagram && <Pixels className="view__graph view__graph--diagram" image={drawn.diagram} style={{ width: DIAGRAM_WIDTH }} />}
+      {drawn.wave && <Pixels className="view__graph view__graph--wave" image={drawn.wave} style={{ width: WAVE_WIDTH }} />}
     </div>
   );
 }

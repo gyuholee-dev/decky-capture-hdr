@@ -1,6 +1,7 @@
 import { addEventListener, removeEventListener, toaster } from "@decky/api";
 
 import { capture, Captured, devNamed, focusedApp } from "./api";
+import { steamScreenshot } from "./steam-notice";
 import { strings } from "./strings";
 
 // gamescope holds one screenshot request at a time, and a second one replaces it. Steam's own gets this long (three
@@ -39,7 +40,6 @@ export function watchScreenshots(): () => void {
 
   const report = (result: Captured) => {
     if (result.error) toaster.toast({ title: strings.failedToast, body: result.error });
-    else if (result.notify) toaster.toast({ title: strings.savedToast, body: result.files.map((file) => file.split("/").pop()).join(", ") });
   };
 
   const registration = steam.SteamClient?.GameSessions?.RegisterForScreenshotNotification(async (notification: any) => {
@@ -49,6 +49,7 @@ export function watchScreenshots(): () => void {
       return;
     }
     if (notification.strOperation !== "written") return; // also reports deleted screenshots
+    steamScreenshot(notification.details?.strUrl);
     const begun = early.shift();
     let result = begun ? await begun.result : null;
     // No start was reported, or that capture failed (Steam's request can have replaced it): take it now.

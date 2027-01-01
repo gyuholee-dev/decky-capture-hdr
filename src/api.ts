@@ -28,7 +28,7 @@ export const PRESET_DEFAULTS: Preset[] = [
 export interface Options {
   captureArea: "game" | "screen" | "screenbuffer"; // the game's own picture, what the screen shows, or the screen's buffer
   toneMapper: "bt.2446a" | "bt.2390" | "spline" | "mobius" | "hable"; // how HDR becomes SDR
-  notify: boolean;
+  replaceSteamNotify: boolean; // CaptureHDR's notice takes the place of Steam's
   resize: "lanczos" | "bilinear" | "neighbor"; // ffmpeg's names for them
   advancedOptions: boolean; // the saving and encoding options are shown and used; otherwise their defaults are
   jpgSubsampling: "444" | "422" | "420";
@@ -47,7 +47,7 @@ export interface Options {
 export const OPTION_DEFAULTS: Options = {
   captureArea: "game",
   toneMapper: "bt.2446a",
-  notify: true,
+  replaceSteamNotify: false,
   resize: "lanczos",
   advancedOptions: false,
   jpgSubsampling: "444",
@@ -86,7 +86,6 @@ export interface Shot {
 }
 
 export interface Captured {
-  notify: boolean;
   files: string[];
   error: string;
 }
@@ -108,6 +107,7 @@ export const screenReady = callable<[slider: number], void>("screen_ready");
 export const hidePicture = callable<[], void>("hide_picture");
 export const peekPicture = callable<[peeking: boolean], void>("peek_picture");
 export const viewHdr = callable<[boolean], void>("view_hdr"); // the screen is in HDR mode while the viewer is open
+export const sendToWeb = callable<[string], { error: string }>("send_to_web");
 export const deleteShots = callable<[string[]], Shot[]>("delete_shots");
 
 // SMB sync. The password goes to the backend only; what comes back says whether one is saved.

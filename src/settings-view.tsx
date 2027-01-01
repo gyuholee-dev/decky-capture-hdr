@@ -51,7 +51,6 @@ export function SettingsView() {
       {/* Right before the section, as in the panel: its style reaches the section's last row from here. */}
       <ScrollPadding />
       <PanelSection>
-        <PanelSectionRow>{toggle("alwaysHdr", strings.alwaysHdr, strings.alwaysHdrDescription)}</PanelSectionRow>
         <PanelSectionRow>
           {/* No button: the row itself opens the folder picker. */}
           <Field
@@ -63,7 +62,8 @@ export function SettingsView() {
             onClick={chooseFolder}
           />
         </PanelSectionRow>
-        <PanelSectionRow>{toggle("notify", strings.notify, strings.notifyDescription)}</PanelSectionRow>
+        <PanelSectionRow>{toggle("alwaysHdr", strings.alwaysHdr, strings.alwaysHdrDescription)}</PanelSectionRow>
+        <PanelSectionRow>{toggle("replaceSteamNotify", strings.replaceSteamNotify, strings.replaceSteamNotifyDescription)}</PanelSectionRow>
         <PanelSectionRow>
           <ToggleField label={strings.web} description={<KeepAll>{strings.webDescription}</KeepAll>} checked={settings.web} onChange={(web) => changeSettings({ web })} />
         </PanelSectionRow>

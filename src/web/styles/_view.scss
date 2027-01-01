@@ -40,9 +40,9 @@
   &__original.is-ready { dynamic-range-limit: no-limit; transition: dynamic-range-limit $blur-fade; }
   &__slide--out-next &__original,
   &__slide--out-previous &__original { dynamic-range-limit: standard; transition: dynamic-range-limit $slide; }
-  &__graph { position: absolute; bottom: calc(16 / 1022 * 100%); }
-  &__graph--diagram { left: calc(16 / 1022 * 100%); }
-  &__graph--wave { right: calc(16 / 1022 * 100%); }
+  &__graph { position: absolute; bottom: 16px; border-radius: 4px; } // as the info box's
+  &__graph--diagram { left: 16px; }
+  &__graph--wave { right: 16px; }
   &__side {
     position: absolute;
     top: 0;

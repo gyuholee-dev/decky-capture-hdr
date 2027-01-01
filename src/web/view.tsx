@@ -68,15 +68,15 @@ export function View({ shots, index, developing, paused, onIndex, onRemove, onCl
   });
 
   const download = useRef<HTMLAnchorElement>(null);
-  // Nothing under the view keeps the focus: Enter is the A button.
+  // Nothing under the view keeps the focus: Space is the A button.
   useEffect(() => (document.activeElement as HTMLElement | null)?.blur(), []);
   const hints: Hint[] = [
-    { button: "Y", label: shown ? strings.hide : strings.show, onPress: () => setShown((value) => !value) },
-    ...(shot.hdr ? [{ button: "X" as const, label: `${strings.hdrInfo}: ${strings.hdrViews[view]}`, onPress: () => setView((value) => (value + 1) % strings.hdrViews.length) }] : []),
+    ...(shot.hdr ? [{ button: "X" as const, label: strings.hdrViews[(view + 1) % strings.hdrViews.length], onPress: () => setView((value) => (value + 1) % strings.hdrViews.length) }] : []),
     { button: "LB", label: strings.previous, onPress: () => step(-1) },
     { button: "RB", label: strings.next, onPress: () => step(1) },
     { button: "MENU", label: strings.menu, onPress: () => openMenu(innerWidth / 2, innerHeight / 2) },
-    { button: "A", label: strings.webDownload, onPress: () => download.current?.click() },
+    { button: "A", label: strings.fullScreen, onPress: () => setShown((value) => !value) },
+    { button: "SAVE", label: strings.webDownload, onPress: () => download.current?.click() },
     { button: "B", label: strings.webBack, onPress: onClose },
   ];
   const [menu, setMenu] = useState<MenuAt | null>(null);
@@ -135,12 +135,18 @@ export function View({ shots, index, developing, paused, onIndex, onRemove, onCl
   return (
     <div
       className="view"
+      // The pointer leaves the focus where it is, so that Space stays the A button. The select keeps its own.
+      onMouseDown={(event) => {
+        const target = event.target as HTMLElement;
+        if (target.closest("button, a") && !target.closest(".select, .menu")) event.preventDefault();
+      }}
       onContextMenu={(event) => {
         event.preventDefault();
         openMenu(event.clientX, event.clientY);
       }}
     >
-      <div className="view__bar">
+      {/* Only out of sight in full screen: downloading goes by its link. */}
+      <div className="view__bar" style={shown ? undefined : { display: "none" }}>
         <button className="view__close" title={strings.webBack} onClick={onClose}>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
             <path d={CLOSE} />
@@ -171,7 +177,7 @@ export function View({ shots, index, developing, paused, onIndex, onRemove, onCl
           }}
           onClick={click}
         />
-        {/* The sides of the stage, its whole height. They leave the focus where it is: Enter stays the A button. */}
+        {/* The sides of the stage, its whole height. They leave the focus where it is: Space stays the A button. */}
         {shown &&
           ([["previous", -1], ["next", 1]] as const).map(([side, by]) => (
             <button key={side} className={`view__side view__side--${side}`} tabIndex={-1} title={strings[side]} onMouseDown={(event) => event.preventDefault()} onClick={() => step(by)}>

@@ -23,7 +23,7 @@ from email.utils import formatdate
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, urlsplit
 
-from . import convert, hdr
+from . import convert, gamescope, hdr, sent
 from .settings import TONE_MAPPERS, Store, pictures_dir
 from .shots import TYPES, Shots
 
@@ -32,6 +32,7 @@ LETTERS = "abcdefghjkmnpqrstuvwxyz23456789"  # without the ones that look alike
 # The web viewer as built (webpack.web.config.js).
 PAGE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "dist", "web")
 STATIC = {".js": "text/javascript; charset=utf-8", ".wasm": "application/wasm", ".png": "image/png", ".txt": "text/plain", ".css": "text/css; charset=utf-8", ".woff2": "font/woff2"}
+BEAT = 20  # seconds between the signs of life of a page's channel, by which a page that left is noticed
 TRIES, LOCKED_FOR = 5, 60  # wrong passwords before logging in waits, and for how many seconds
 SHOWN = ("id", "game", "dev", "takenAt", "width", "height", "bytes", "format")
 BODY = 4096  # the most a request may send
@@ -69,6 +70,13 @@ def address(port: int = PORT) -> str:
             return "http://%s:%d" % (link.getsockname()[0], port)
     except OSError:
         return ""
+
+
+def changed_at(path: str) -> int:
+    try:
+        return os.stat(path).st_mtime_ns
+    except OSError:
+        return 0
 
 
 class Chunks:
@@ -151,6 +159,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_error(401)
         if path == "/api/shots":
             return self._list()
+        if path == "/api/sent":
+            return self._sent()
         table = re.fullmatch(r"/lut/([a-z0-9.]+)/([0-9]{1,5})", path)
         if table:
             return self._table(table[1], int(table[2]))
@@ -201,6 +211,8 @@ class Handler(BaseHTTPRequestHandler):
         body = self.rfile.read(int(length))
         if path == "/delete":
             return self._delete(body)
+        if path == "/seen":
+            return self._seen(body)
         if path == "/zip":
             return self._zip(body)
         if path != "/login":
@@ -245,6 +257,48 @@ class Handler(BaseHTTPRequestHandler):
                     self.server.shots.delete(identifier)
         except OSError:
             return self.send_error(500)
+        self._json({}, {})
+
+    def _sent(self):
+        """A channel (server-sent events) on which the page hears of the screenshot sent to it, at once of one that
+        waits and then of each change, and, as a "shots" event, that the list has changed."""
+        self.close_connection = True
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        data_dir = os.path.dirname(self.server.shots.index)
+        os.makedirs(data_dir, exist_ok=True)
+        index = self.server.shots.index
+        told, listed = None, changed_at(index)
+        # Watching from before the first read, so that nothing is missed.
+        with gamescope.Written(sent.path(data_dir), index) as written:
+            while True:
+                if changed_at(index) != listed:
+                    listed = changed_at(index)
+                    self.wfile.write(b"event: shots\ndata: {}\n\n")
+                waiting = sent.read(data_dir)
+                if waiting and not self.server.shots.find(waiting["id"]):
+                    waiting = {}  # deleted meanwhile
+                if waiting != told:
+                    told = waiting
+                    self.wfile.write(b"data: %s\n\n" % json.dumps(waiting).encode())
+                try:
+                    written.wait(BEAT)
+                except gamescope.CaptureError:  # nothing was sent: only a sign of life
+                    self.wfile.write(b":\n\n")
+
+    def _seen(self, body: bytes):
+        if not self._signed_in():
+            return self.send_error(401)
+        if self.headers.get_content_type() != "application/json":
+            return self.send_error(400)
+        try:
+            at = int(json.loads(body)["at"])
+        except (ValueError, KeyError, TypeError):
+            return self.send_error(400)
+        sent.seen(os.path.dirname(self.server.shots.index), at)
         self._json({}, {})
 
     def _zip(self, body: bytes):

@@ -51,6 +51,7 @@ export async function call(name: string, args: unknown[]): Promise<unknown> {
   if (name === "capture") return null;
   if (name === "show_picture") return new Promise(() => {}); // no window here: the page's own picture stays
   if (name === "screen_ready" || name === "hide_picture" || name === "peek_picture" || name === "prepare_picture" || name === "view_hdr") return null;
+  if (name === "send_to_web") return { error: "" };
   if (name === "delete_shots") return (shots = shots.filter((shot) => !(args[0] as string[]).includes(shot.id)));
   if (name === "get_sync") return sync;
   if (name === "save_sync") {

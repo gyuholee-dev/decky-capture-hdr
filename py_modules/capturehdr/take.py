@@ -59,15 +59,17 @@ def _encode(
 
 
 def take(
-    settings: dict, game: str, appid: int, software: str, shots: Shots, work_root: str, runtime_dir: str, dev: bool = False
+    settings: dict, game: str, appid: int, software: str, shots: Shots, work_root: str, runtime_dir: str, dev: bool = False,
+    captured: Callable[[], None] = lambda: None,
 ) -> List[str]:
-    """Returns the paths of the saved files. `dev` marks them as taken by the development command."""
+    """Returns the paths of the saved files. `dev` marks them as taken by the development command. `captured` is
+    called once the picture is taken, before it is saved."""
     os.makedirs(work_root, exist_ok=True)
     work = tempfile.mkdtemp(dir=work_root)
     claimed: List[str] = []
     saved: List[str] = []
     try:
-        _take(settings, game, appid, software, shots, work, runtime_dir, claimed, saved, dev)
+        _take(settings, game, appid, software, shots, work, runtime_dir, claimed, saved, dev, captured)
         return saved
     finally:
         for path in claimed:
@@ -80,7 +82,7 @@ def take(
 
 def _take(
     settings: dict, game: str, appid: int, software: str, shots: Shots, work: str, runtime_dir: str,
-    claimed: List[str], saved: List[str], dev: bool,
+    claimed: List[str], saved: List[str], dev: bool, captured: Callable[[], None],
 ) -> None:
     """Fills `claimed` with the names it takes and `saved` with the files it has listed."""
     preset = settings["presets"][settings["preset"]]
@@ -104,6 +106,7 @@ def _take(
         # The color table makes a capture of the screen look like the screen. The game's own picture is kept without it,
         # and the screen's buffer has it already.
         table = look.current(runtime_dir) if kind == gamescope.SCREEN else ""  # as it was at the moment of the capture
+    captured()
     if in_buffer and not hdr_screen:
         tagged = os.path.join(work, "sdr.avif")
         hdr.tag_screen(capture, tagged, work)

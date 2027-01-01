@@ -1,0 +1,49 @@
+@use "vars" as *;
+
+// Under the bar at the top, over the list and the picture view.
+.notices {
+  position: fixed;
+  top: $bar + 16px;
+  right: 16px;
+  z-index: 5;
+  max-width: calc(100vw - 32px);
+}
+.notice {
+  display: flex;
+  align-items: stretch;
+  max-width: 100%;
+  overflow: hidden;
+  border-radius: $radius;
+  background: $button;
+  box-shadow: 0 8px 24px rgb(0 0 0 / .6);
+  animation: appear $blur-fade;
+
+  &__open {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    max-width: none;
+    min-width: 0;
+    height: auto;
+    padding: 8px 12px 8px 8px;
+    border-radius: 0;
+    text-align: left;
+
+    img { width: 6rem; aspect-ratio: 16 / 10; object-fit: cover; border-radius: $radius; }
+    &:focus-visible { outline: 0; background: $focus; color: $focus-text; }
+  }
+  &__words { display: flex; flex-direction: column; min-width: 0; font-size: $text-3; font-weight: $regular; }
+  &__name { overflow: hidden; color: $sub; text-overflow: ellipsis; white-space: nowrap; }
+  &__close {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 0;
+    height: auto;
+    padding: 0 10px;
+    border-radius: 0;
+
+    svg { width: $icon; height: $icon; }
+    &:focus-visible { outline: 0; background: $focus; color: $focus-text; }
+  }
+}

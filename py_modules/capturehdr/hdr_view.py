@@ -133,8 +133,10 @@ class HdrView:
                 return
         self.hide()
 
-    def show(self, source: str, is_hdr: bool, mode: int = 0, fresh: bool = False) -> list:
+    def show(self, source: str, is_hdr: bool, mode: int = 0, fresh: bool = False, thumbnail: str = "") -> list:
         """Does nothing when a later request overtakes this one. A picture already on screen is replaced in place.
+        Its
+        `thumbnail`, blurred, fills what the picture leaves empty.
         Returns an HDR picture's measures (see hdr_window.py), else nothing."""
         turn = self._next()
         with self.window_lock:
@@ -146,7 +148,7 @@ class HdrView:
                     if turn != self.asked:
                         return []
                     self._signal(True)  # before the picture is up, to give others time to step aside
-                line = "show %d %d %d %d %s" % (not is_hdr, mode, width, height, raw)
+                line = "show %d %d %d %d %s\t%s" % (not is_hdr, mode, width, height, raw, thumbnail)
                 answer = self._tell(self._window(), line, "shown")
                 self.picture, self.peeked = line, False
                 with self.state_lock:

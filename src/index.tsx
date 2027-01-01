@@ -10,6 +10,7 @@ import { InfoPage, infoRoute } from "./info-page";
 import { Panel } from "./panel";
 import { SettingsView } from "./settings-view";
 import { releaseOverlayState, sliderBrightness } from "./steam";
+import { replaceSteamNotice } from "./steam-notice";
 import { useReturnToMain, useView } from "./view";
 import { Viewer, viewerRoute } from "./viewer";
 import { answerDevCommand, watchScreenshots } from "./watch";
@@ -31,6 +32,7 @@ export default definePlugin(() => {
   routerHook.addRoute(infoRoute, () => <InfoPage />, { exact: true });
   const stopWatching = watchScreenshots();
   const stopAnswering = answerDevCommand();
+  const stopReplacing = replaceSteamNotice();
   sliderBrightness().then(screenReady);
   return {
     name: "CaptureHDR",
@@ -40,6 +42,7 @@ export default definePlugin(() => {
     onDismount() {
       stopWatching();
       stopAnswering();
+      stopReplacing();
       releaseOverlayState();
       routerHook.removeRoute(viewerRoute);
       routerHook.removeRoute(infoRoute);

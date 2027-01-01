@@ -13,7 +13,7 @@ from .settings import BIT_DEPTHS, CAPTURE_AREAS, FORMATS, TONE_MAPPERS, effectiv
 
 SOCKET = "capturehdr-dev.sock"  # in the user's runtime folder; devshot.py says the same
 CHOICES = {"format": FORMATS, "captureArea": CAPTURE_AREAS, "toneMapper": TONE_MAPPERS, **BIT_DEPTHS}
-NOT_OF_A_CAPTURE = ("notify", "alwaysHdr", "advancedOptions")
+NOT_OF_A_CAPTURE = ("replaceSteamNotify", "alwaysHdr", "advancedOptions")
 
 
 def apply(settings: dict, values: Dict[str, str]) -> dict:

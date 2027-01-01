@@ -21,6 +21,8 @@ layout(std430, binding = 3) buffer Measures { uint highest; uint lowest; uint wi
 // The graphs' own pictures: the waveform's scale at its size on the screen, then at full size the diagram, its
 // colours and the outline of BT.709. The marks are at full size too, and both are sampled down, as in that effect.
 layout(std430, binding = 4) readonly buffer Atlas { uint atlas[]; };
+// What stands about the picture: its thumbnail, small and blurred already.
+layout(std430, binding = 5) readonly buffer Backdrop { uint backdrop[]; };
 
 layout(push_constant) uniform View {
     ivec2 screen;
@@ -36,9 +38,12 @@ layout(push_constant) uniform View {
     ivec4 cie;      // the diagram's place
     float white;    // nits of white in the graphs
     float shrink;   // screen pixels per pixel of the full size diagram
+    int behind;     // 1: there is a backdrop for that area
 } view;
 
 const float WHITE = 80.0;   // nits of white in a heatmap, as in StreamHDR
+const ivec2 BACKDROP = ivec2(240, 150);
+const float SHADE = 0.4;    // of the backdrop's values that are left, as in the web viewer
 
 vec3 pixel(ivec2 at) {
     at = clamp(at, ivec2(0), view.picture - 1);
@@ -52,6 +57,8 @@ vec3 bilinear(vec2 at) {
     vec2 part = from - vec2(base);
     return mix(mix(pixel(base), pixel(base + ivec2(1, 0)), part.x), mix(pixel(base + ivec2(0, 1)), pixel(base + ivec2(1, 1)), part.x), part.y);
 }
+
+vec3 unpack(uint value) { return vec3(value & 1023u, (value >> 10) & 1023u, (value >> 20) & 1023u) / 1023.0; }
 
 vec3 pq(vec3 nits) {
     vec3 y = pow(clamp(nits / 10000.0, 0.0, 1.0), vec3(0.1593017578125));
@@ -69,6 +76,26 @@ float luminance(vec3 signal) { return max(dot(fromPq(signal), vec3(0.2627002, 0.
 vec3 encode(vec3 colour, float white) {
     const mat3 toBt2020 = mat3(0.627404, 0.069097, 0.016391, 0.329283, 0.919540, 0.088013, 0.043313, 0.011362, 0.895595);
     return pq(toBt2020 * colour * white);
+}
+
+// An SDR picture's values, white being `white` nits.
+vec3 fromSdr(vec3 colour, float white) { return encode(pow(colour, vec3(2.2)), white); }
+
+// The backdrop at a pixel of the screen: it covers the screen.
+vec3 behind(ivec2 at) {
+    if (view.behind == 0) return vec3(0.0);
+    vec2 area = vec2(view.screen);
+    vec2 covering = area / vec2(BACKDROP);
+    vec2 from = (vec2(at) + 0.5 - area * 0.5) / max(covering.x, covering.y) + vec2(BACKDROP) * 0.5 - 0.5;
+    ivec2 base = ivec2(floor(from));
+    vec2 part = from - vec2(base);
+    vec3 colour[4];
+    for (int i = 0; i < 4; i++) {
+        ivec2 cell = clamp(base + ivec2(i & 1, i >> 1), ivec2(0), BACKDROP - 1);
+        colour[i] = unpack(backdrop[cell.y * BACKDROP.x + cell.x]);
+    }
+    vec3 mixed = mix(mix(colour[0], colour[1], part.x), mix(colour[2], colour[3], part.x), part.y);
+    return fromSdr(mixed * SHADE, view.nits > 0.0 ? view.nits : view.white);
 }
 
 float between(float value, float from, float to) { return (value - from) / (to - from); }
@@ -194,6 +221,15 @@ void measure(ivec2 at) {
     if (all(greaterThanEqual(cell, ivec2(0))) && all(lessThan(cell, DIAGRAM))) marks[view.plot.z * view.plot.w + cell.y * DIAGRAM.x + cell.x] = 1u;
 }
 
+// How much of a graph's pixel is inside its rounded corners. The radius is the info box's: 4 of Steam's page's pixels,
+// which are 1.5 of a screen 1920 wide.
+float rounded(ivec2 inside, ivec2 size) {
+    float radius = 6.0 * float(view.screen.x) / 1920.0;
+    vec2 at = vec2(inside) + 0.5;
+    vec2 past = max(vec2(radius) - min(at, vec2(size) - at), 0.0);
+    return clamp(radius + 0.5 - length(past), 0.0, 1.0);
+}
+
 void main() {
     ivec2 at = ivec2(gl_GlobalInvocationID.xy);
     if (view.stage == 1) {
@@ -205,26 +241,30 @@ void main() {
     // A picture scaled down is sampled at several points of each screen pixel, or thin lines break up.
     int points = view.scale < 0.99 ? 2 : 1;
     vec3 sum = vec3(0.0);
+    int covered = 0;
     for (int y = 0; y < points; y++) {
         for (int x = 0; x < points; x++) {
             vec2 from = vec2(at) + (vec2(x, y) + 0.5) / float(points) - vec2(view.screen) * 0.5;
             vec2 turned = vec2(view.turn.x * from.x + view.turn.y * from.y, view.turn.x * from.y - view.turn.y * from.x);
             vec2 point = view.center + turned / view.scale;
-            if (all(greaterThanEqual(point, vec2(0.0))) && all(lessThan(point, vec2(view.picture)))) sum += bilinear(point);
+            if (all(greaterThanEqual(point, vec2(0.0))) && all(lessThan(point, vec2(view.picture)))) {
+                sum += bilinear(point);
+                covered++;
+            }
         }
     }
-    vec3 color = sum / float(points * points);
-    if (view.nits > 0.0) {
-        const mat3 toBt2020 = mat3(0.627404, 0.069097, 0.016391, 0.329283, 0.919540, 0.088013, 0.043313, 0.011362, 0.895595);
-        color = pq(toBt2020 * pow(color, vec3(2.2)) * view.nits);
-    } else if (view.picture.x > 0) {
-        // Where the screen shows no picture, the heatmap leaves it black.
-        if (view.mode >= 2 && color != vec3(0.0)) color = heatmap(color);
-        if (view.mode == 1) {
+    vec3 color = sum / float(max(covered, 1));
+    if (view.nits > 0.0) color = fromSdr(color, view.nits);
+    // Where the screen shows no picture, the heatmap leaves it black.
+    else if (view.mode >= 2 && color != vec3(0.0)) color = heatmap(color);
+    if (view.picture.x > 0) {
+        float part = float(covered) / float(points * points);
+        if (part < 1.0) color = mix(behind(at), color, part);
+        if (view.nits == 0.0 && view.mode == 1) {
             ivec2 inside = at - view.wave.xy;
-            if (all(greaterThanEqual(inside, ivec2(0))) && all(lessThan(inside, view.wave.zw))) color = waveform(inside);
+            if (all(greaterThanEqual(inside, ivec2(0))) && all(lessThan(inside, view.wave.zw))) color = mix(color, waveform(inside), rounded(inside, view.wave.zw));
             inside = at - view.cie.xy;
-            if (all(greaterThanEqual(inside, ivec2(0))) && all(lessThan(inside, view.cie.zw))) color = diagram(inside);
+            if (all(greaterThanEqual(inside, ivec2(0))) && all(lessThan(inside, view.cie.zw))) color = mix(color, diagram(inside), rounded(inside, view.cie.zw));
         }
     }
     uvec3 value = uvec3(color * 1023.0 + 0.5);

@@ -18,7 +18,7 @@ export function Strip({ shots, index, held, onIndex }: { shots: WebShot[]; index
   return (
     <div className="strip" ref={row}>
       {shots.map((shot, at) => (
-        // The pointer leaves the focus where it is, so that Enter stays the A button.
+        // The pointer leaves the focus where it is, so that Space stays the A button.
         <button key={shot.id} tabIndex={-1} className={`strip__cell ${at === index ? "is-open" : ""}`} onMouseDown={(event) => event.preventDefault()} onClick={() => at !== index && onIndex(at)}>
           <img className="strip__image" src={held.includes(shot.id) ? sourceOf(shot) : `thumb/${shot.id}`} loading="lazy" decoding="async" alt="" />
         </button>

@@ -9,7 +9,7 @@ import decky
 # Backend modules live in py_modules/, which Decky adds to the import path.
 sys.path.insert(0, os.path.join(decky.DECKY_PLUGIN_DIR, "py_modules"))
 
-from capturehdr import devcommand, web, webservice, xscreen  # noqa: E402
+from capturehdr import devcommand, sent, web, webservice, xscreen  # noqa: E402
 from capturehdr.hdr_view import HdrView  # noqa: E402
 from capturehdr.settings import Store, pictures_dir  # noqa: E402
 from capturehdr.shots import Shots  # noqa: E402
@@ -109,12 +109,19 @@ class Plugin:
         if saved["options"]["alwaysHdr"] != self.hdr_view.standby:
             await self._apply_hdr_mode(saved)
         await self._apply_web(saved)
+        await self._tell_replacing(saved)
         return saved
+
+    async def _tell_replacing(self, settings: dict) -> None:
+        """Steam's page keeps Steam's notice of a screenshot back while CaptureHDR's takes its place."""
+        replacing = settings["enabled"] and settings["options"]["replaceSteamNotify"]
+        await decky.emit("replace_steam_notice", bool(replacing))
 
     async def reset_settings(self):
         settings = self.settings.reset()
         await self._apply_hdr_mode(settings)
         await self._apply_web(settings)
+        await self._tell_replacing(settings)
         return settings
 
     async def focused_app(self):
@@ -126,13 +133,22 @@ class Plugin:
             return 0
 
     async def capture(self, game: str, appid: int):
-        """Called for each Steam screenshot, as Steam starts it. Says whether to notify, and what went wrong."""
+        """Called for each Steam screenshot, as Steam starts it. Says what was saved, and what went wrong."""
         settings = self.settings.load()
         if not settings["enabled"]:
             return None
-        result = {"notify": settings["options"]["notify"], "files": [], "error": ""}
+        replacing = settings["options"]["replaceSteamNotify"]  # then the notice is given at the capture
+        result = {"files": [], "error": ""}
+        loop = asyncio.get_running_loop()
+
+        def captured():  # from the thread that takes
+            if replacing:
+                asyncio.run_coroutine_threadsafe(decky.emit("captured", game), loop)
+
         try:
-            result["files"] = await in_thread(take, settings, game, appid, SOFTWARE, self.shots, self.work_dir, self.runtime_dir)
+            result["files"] = await in_thread(
+                take, settings, game, appid, SOFTWARE, self.shots, self.work_dir, self.runtime_dir, False, captured
+            )
             decky.logger.info("Saved %s", ", ".join(result["files"]))
             await decky.emit("shots_changed")  # an open list reads itself again
         except Exception as error:  # the panel is told whatever went wrong
@@ -183,13 +199,15 @@ class Plugin:
         return await in_thread(self.shots.image, identifier)
 
     async def show_picture(self, identifier: str, mode: int = 0, fresh: bool = False):
-        """Shows the screenshot over the whole screen, under Steam's page. Returns what went wrong, if anything, and an
+        """Shows the screenshot over the screen, under Steam's page. Returns what went wrong, if anything, and an
         HDR picture's measures."""
         source, hdr = self.shots.source(identifier)
         try:
             if not source:
                 raise RuntimeError("no picture")
-            return {"error": "", "measures": await in_thread(self.hdr_view.show, source, hdr, int(mode), bool(fresh))}
+            return {"error": "", "measures": await in_thread(
+                self.hdr_view.show, source, hdr, int(mode), bool(fresh), self.shots.thumbnail_path(identifier)
+            )}
         except Exception as error:
             decky.logger.exception("Showing a screenshot failed")
             return {"error": str(error), "measures": []}
@@ -213,6 +231,17 @@ class Plugin:
             await in_thread(self.hdr_view.follow_peek)
         except Exception:
             decky.logger.exception("Showing the screen under the viewer failed")
+
+    async def send_to_web(self, identifier: str):
+        """Has the web viewer tell of this screenshot. Returns what went wrong, if anything."""
+        try:
+            if self.web_error:
+                raise RuntimeError(self.web_error)
+            await in_thread(sent.send, decky.DECKY_PLUGIN_RUNTIME_DIR, identifier)
+        except Exception as error:
+            decky.logger.exception("Sending to the web viewer failed")
+            return {"error": str(error)}
+        return {"error": ""}
 
     async def delete_shots(self, identifiers: list):
         for identifier in identifiers:
