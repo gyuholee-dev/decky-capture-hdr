@@ -10,7 +10,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Callable, List, Optional, Set, Tuple
 
-from . import convert, gamescope, hdr, look, overlays, screenbuffer
+from . import convert, gamescope, hdr, look, overlays, screenbuffer, sharpening
 from .settings import effective
 from .shots import Shots
 
@@ -101,6 +101,8 @@ def _take(
         # The screen's buffer is read by how the screen is driven at the moment of the capture.
         in_buffer = area == "screenbuffer"
         hdr_screen = in_buffer and screenbuffer.hdr_screen(runtime_dir)
+        # The game's own picture is not sharpened yet; what the screen shows may be.
+        sharpened = kind != gamescope.GAME and sharpening.on(runtime_dir)
         if area == "clean":
             with overlays.hidden() as show_again:
                 gamescope.capture(capture, kind, runtime_dir, sent=show_again)
@@ -115,12 +117,12 @@ def _take(
         capture = tagged
     if hdr_screen:
         primaries, transfer, is_hdr = 9, convert.PQ, True  # BT.2020 PQ, whatever the file says
-        light = hdr.decode_screen(capture, wide, work)
+        light = hdr.decode_screen(capture, wide, work, limit=sharpened)
     else:
         primaries, transfer, light = convert.avif_colors(capture)
         is_hdr = transfer == convert.PQ
         if is_hdr:
-            light = hdr.decode(capture, table, wide, work)
+            light = hdr.decode(capture, table, wide, work, limit=sharpened)
         elif extension == "avif":
             convert.decode_avif(capture, wide, 16)
 
