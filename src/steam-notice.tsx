@@ -28,7 +28,7 @@ const recent = <T extends { at: number }>(list: T[]): T[] => list.filter((entry)
 // Steam has written its screenshot: `path` is where its page reads it.
 export function steamScreenshot(path: string | undefined): void {
   if (!on || !path) return;
-  const url = path.startsWith("https://") ? path : `https://steamloopback.host/${path}`;
+  const url = /^(https|data):/.test(path) ? path : `https://steamloopback.host/${path}`; // "data:" is the mockup's
   waiting = recent(waiting);
   const notice = waiting.shift();
   if (!notice) {

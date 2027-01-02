@@ -481,7 +481,14 @@ export const showModal = (modal: ReactElement) => {
 };
 
 // The preview's panel is always on screen.
-export const ModalRoot = ({ children }: { children?: ReactNode; closeModal?(): void }) => <div className="preview-dialog-body">{children}</div>;
+// A dialog stands over the page, as Steam's does; a click beside it closes it.
+export const ModalRoot = ({ children, closeModal }: { children?: ReactNode; closeModal?(): void }) => (
+  <div onClick={(event) => event.target === event.currentTarget && closeModal?.()} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 1000 }}>
+    <div className="preview-dialog-body" style={{ background: "#23262e", paddingTop: 24, width: 520, maxWidth: "90vw", maxHeight: "90vh", overflow: "auto", borderRadius: 4, boxSizing: "border-box", fontSize: 14 }}>
+      {children}
+    </div>
+  </div>
+);
 export const Menu = ({ children }: { label?: string; cancelText?: string; children?: ReactNode }) => <div className="preview-dialog-body">{children}</div>;
 export const MenuItem = ({ children, onSelected }: { children?: ReactNode; onSelected?(): void; selected?: boolean; tone?: string }) => <button onClick={() => onSelected?.()}>{children}</button>;
 export const showContextMenu = (menu: ReactElement) => showModal(menu);

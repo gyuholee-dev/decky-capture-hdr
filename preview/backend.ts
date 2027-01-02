@@ -45,6 +45,9 @@ let sync: SyncState = { enabled: false, server: "", folder: "", user: "", hasPas
 export const NOTHING_WRONG: PanelState = { storageLow: false, folderUnusable: false, toolMissing: false, captureUnavailable: false, web: null };
 export const wrong: PanelState = { ...NOTHING_WRONG };
 
+// How the next pairing window of the mockup turns out.
+export const pairing: { next: "waiting" | "expired" | "offline" } = { next: "waiting" };
+
 export async function call(name: string, args: unknown[]): Promise<unknown> {
   if (name === "get_settings") return settings;
   if (name === "save_settings") return (settings = args[0] as Settings);
@@ -52,8 +55,11 @@ export async function call(name: string, args: unknown[]): Promise<unknown> {
   if (name === "list_shots") return shots;
   if (name === "panel_state") return { ...wrong };
   if (name === "web_info") return { error: wrong.web, paired: 1 };
-  if (name === "start_pairing") return { code: "482913", address: "http://192.168.0.10:8477", qr: "", error: null };
-  if (name === "wait_pairing") return new Promise(() => {});
+  if (name === "start_pairing") {
+    if (pairing.next === "offline") return { code: "", address: "", qr: "", error: null };
+    return { code: "482913", address: "http://192.168.0.10:8477", qr: "", error: null };
+  }
+  if (name === "wait_pairing") return pairing.next === "expired" ? false : new Promise(() => {});
   if (name === "cancel_pairing" || name === "unpair_all") return null;
   if (name === "get_image") return shots.find((shot) => shot.id === args[0])?.url ?? "";
   if (name === "capture") return null;

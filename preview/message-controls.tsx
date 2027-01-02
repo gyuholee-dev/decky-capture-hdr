@@ -1,11 +1,19 @@
 // Mockup only: shows each message on demand, as the plugin would. The viewers' popup stands over this page while no
 // page of the plugin is open.
 import { toaster } from "@decky/api";
+import { showModal } from "@decky/ui";
+import { useState } from "react";
 
 import { closePopup, Message, panelNotice, popup, Popup, Tone } from "../src/message";
+import { showPairing } from "../src/pairing-dialog";
+import { steamScreenshot } from "../src/steam-notice";
 import { readPanelState } from "../src/panel-notices";
+import { SentDialog } from "../src/sent-dialog";
 import { strings } from "../src/strings";
-import { NOTHING_WRONG, wrong } from "./backend";
+import { Notice as WebNotice } from "../src/web/notices";
+import "../src/web/styles/_notices.scss";
+import { call, NOTHING_WRONG, pairing, wrong } from "./backend";
+import { emit } from "./mocks/decky-api";
 
 const bad = (title: string, cause: string): Message => ({ tone: "bad", title, cause });
 const EXAMPLES: Record<"info" | "good", Message> = {
@@ -39,6 +47,29 @@ const toasts: [string, string][] = [
   [strings.sendFailed, strings.errors["web.port_in_use"]],
 ];
 
+// The pairing window, as it is while it waits, once its code is over, and with no network.
+const pair = (next: typeof pairing.next) => {
+  pairing.next = next;
+  showPairing();
+};
+const dialogs: [string, () => void][] = [
+  [strings.sentToWeb, () => showModal(<SentDialog onOther={() => pair("waiting")} />)],
+  [strings.pairTitle, () => pair("waiting")],
+  [strings.pairExpired, () => pair("expired")],
+  [strings.webOffline, () => pair("offline")],
+];
+// A screenshot's picture stands in the web viewer's notice.
+const PICTURE = "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='90'><rect width='160' height='90' fill='%23456'/></svg>";
+const webNotices = [strings.webSentTitle, strings.webNewTitle];
+
+// The notice of a capture comes by the plugin's own way: the backend's event, then Steam's picture.
+const captured = async () => {
+  const [shot] = (await call("list_shots", [])) as { url: string }[];
+  emit("captured", "Steam");
+  // The notice names its picture in an unquoted url(), which these characters would end.
+  steamScreenshot(shot?.url.replace(/[()']/g, (char) => "%" + char.charCodeAt(0).toString(16)));
+};
+
 const Row = ({ title, children }: { title: string; children: React.ReactNode }) => (
   <>
     <p className="note">{title}</p>
@@ -47,6 +78,8 @@ const Row = ({ title, children }: { title: string; children: React.ReactNode }) 
 );
 
 export function MessageControls({ popupLayer }: { popupLayer: boolean }) {
+  const [told, setTold] = useState<string | null>(null); // the web viewer's notice
+  const dismiss = () => setTold(null);
   return (
     <>
       <Row title="Panel messages">
@@ -63,13 +96,30 @@ export function MessageControls({ popupLayer }: { popupLayer: boolean }) {
         ))}
       </Row>
       <Row title="Toasts">
+        <button type="button" onClick={captured}>{strings.capturedToast}</button>
         {toasts.map(([title, body]) => (
           <button key={title} type="button" onClick={() => toaster.toast({ title, body })}>{title}</button>
         ))}
       </Row>
+      <Row title="Dialogs">
+        {dialogs.map(([label, open]) => (
+          <button key={label} type="button" onClick={open}>{label}</button>
+        ))}
+      </Row>
+      <Row title="Web viewer notices">
+        {webNotices.map((title) => (
+          <button key={title} type="button" onClick={() => setTold(title)}>{title}</button>
+        ))}
+      </Row>
+      {told && (
+        <div className="notices">
+          <WebNotice shot={{ id: "mockup", game: "Steam" } as Parameters<typeof WebNotice>[0]["shot"]} title={told} picture={PICTURE} onOpen={dismiss} onDismiss={dismiss} />
+        </div>
+      )}
       <button
         type="button"
         onClick={() => {
+          dismiss();
           setState(NOTHING_WRONG);
           panelNotice("info", null);
           panelNotice("good", null);
