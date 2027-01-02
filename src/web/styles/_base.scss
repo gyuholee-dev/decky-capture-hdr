@@ -9,7 +9,7 @@
   src: url("../assets/noto-sans/noto-sans-latin-wght-normal.woff2") format("woff2-variations");
 }
 
-:root { color-scheme: dark; --info-font: #{$font}; --info-size: .875rem; --info-title: 1rem; --info-line: 1.25rem; --badge-size: .6875rem; --badge-width: 2.25rem; --badge-height: 1.125rem; --info-detail: .75rem; }
+:root { color-scheme: dark; --info-font: #{$font}; --info-size: .875rem; --info-title: 1rem; --info-line: 1.25rem; --badge-size: .6875rem; --badge-width: 36px; --badge-height: 18px; --info-detail: .75rem; }
 // The page itself does not scroll: its parts do.
 #root { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
 body { overflow: hidden; margin: 0; background: #0c1117; color: $text; font: $regular #{$text-4}/1.4 $font; user-select: none; }

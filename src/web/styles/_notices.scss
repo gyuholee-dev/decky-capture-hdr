@@ -1,38 +1,56 @@
 @use "vars" as *;
 
-// Under the bar at the top, over the list and the picture view.
+// At the top right of the main area (main.tsx measures it), over the list and the picture view. The box is that area
+// and cuts at its edges, so that nothing of a notice is ever over the header or the footer.
+@keyframes notice-in { from { transform: translateX(calc(100% + 16px)); } }
 .notices {
   position: fixed;
-  top: $bar + 16px;
-  right: 16px;
+  top: var(--area-top, #{$bar});
+  bottom: var(--area-bottom, 0px);
+  left: 0;
+  right: 0;
   z-index: 5;
-  max-width: calc(100vw - 32px);
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-end;
+  padding: 16px;
+  overflow: hidden;
+  pointer-events: none;
 }
 .notice {
   display: flex;
+  pointer-events: auto;
   align-items: stretch;
+  width: 320px; // the same for every notice, whatever its words
   max-width: 100%;
   overflow: hidden;
   border-radius: $radius;
   background: $button;
   box-shadow: 0 8px 24px rgb(0 0 0 / .6);
-  animation: appear $blur-fade;
+  animation: notice-in 300ms cubic-bezier(.2, .8, .2, 1); // out of the right edge, as Steam's toasts come
+
+  // The pointer anywhere on it colors the whole of it, both buttons as one.
+  @media (hover: hover) {
+    &:hover button { box-shadow: inset 0 0 0 100px $hover; }
+  }
 
   &__open {
     display: flex;
+    flex: 1;
     align-items: center;
     gap: 12px;
     max-width: none;
     min-width: 0;
     height: auto;
-    padding: 8px 12px 8px 8px;
+    padding: 8px 0 8px 8px;
     border-radius: 0;
     text-align: left;
 
-    img { width: 6rem; aspect-ratio: 16 / 10; object-fit: cover; border-radius: $radius; }
+    // Always this size, 16:10: a picture of another shape fills it, cut at its sides or its top and bottom.
+    img { flex: none; width: 96px; height: 60px; object-fit: cover; border-radius: $radius; }
     &:focus-visible { outline: 0; background: $focus; color: $focus-text; }
   }
-  &__words { display: flex; flex-direction: column; min-width: 0; font-size: $text-3; font-weight: $regular; }
+  &__words { display: flex; flex-direction: column; min-width: 0; white-space: normal; word-break: keep-all; font-size: $text-4; font-weight: $regular; }
   &__name { overflow: hidden; color: $sub; text-overflow: ellipsis; white-space: nowrap; }
   &__close {
     display: flex;
@@ -40,10 +58,12 @@
     justify-content: center;
     min-width: 0;
     height: auto;
-    padding: 0 10px;
+    padding: 0 8px;
     border-radius: 0;
 
-    svg { width: $icon; height: $icon; }
+    // Its mark only clears under the pointer; the color is the whole notice's.
+    svg { width: $icon; height: $icon; opacity: .6; transition: opacity $fade; }
+    &:hover svg { opacity: 1; }
     &:focus-visible { outline: 0; background: $focus; color: $focus-text; }
   }
 }

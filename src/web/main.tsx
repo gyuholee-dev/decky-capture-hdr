@@ -124,6 +124,20 @@ function App() {
   const games = useMemo(() => [...new Set((shots ?? []).map((shot) => shot.game).filter(Boolean))].sort((a, b) => a.localeCompare(b)), [shots]);
   const open = sorted.findIndex((shot) => shot.id === openId);
   const card = (id: string) => document.querySelector<HTMLElement>(`.card[data-id="${id}"]`);
+  // The notices stand inside the main area, the list or the open picture: under whatever is above it, however high that
+  // has become, and over whatever is below it, if anything.
+  useEffect(() => {
+    const area = document.querySelector(open >= 0 ? ".view__stage" : ".list");
+    if (!area) return;
+    const measure = () => {
+      const box = area.getBoundingClientRect();
+      document.documentElement.style.setProperty("--area-top", `${box.top}px`);
+      document.documentElement.style.setProperty("--area-bottom", `${innerHeight - box.bottom}px`);
+    };
+    const watch = new ResizeObserver(measure); // a header that wraps, or a bar that goes, changes the area's size
+    watch.observe(area);
+    return () => watch.disconnect();
+  }, [open >= 0, locked]);
   useEffect(() => {
     if (open >= 0) return;
     (card(at) ?? document.querySelector<HTMLElement>(".card"))?.focus();
@@ -430,8 +444,7 @@ function App() {
           onRemove={remove}
         />
       )}
-      {/* Above the footer, and the picture view's strip. */}
-      <Popup bottom={open >= 0 ? 160 : 64} />
+      <Popup bottom="var(--area-bottom, 0px)" gap={8} />
     </>
   );
 }

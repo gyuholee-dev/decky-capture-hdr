@@ -11,6 +11,7 @@ export interface Message {
   tone: Tone;
   title: string;
   cause?: string;
+  stays?: boolean; // a popup that does not go by itself
 }
 
 // The reason a failure is told by, from the language files. Its English message goes to the log.
@@ -89,7 +90,10 @@ export function panelNotice(key: string, message: Message | null) {
 
 // --- the viewers' popup -----------------------------------------------------------------------------
 
-const SHOWN_MS = 1600; // what goes by itself; a bad one stays until it is closed, or what it is about is gone
+// A popup goes by itself, a bad one later, as there is more to read; one that `stays` waits to be closed, or for what
+// it is about to be gone.
+const SHOWN_MS = 1600;
+const BAD_SHOWN_MS = 3000;
 const FILLS: Record<Tone, string> = { info: "#3d4450", good: "#1a9fff", bad: "#de3618" };
 type Queued = Message & { key: string; id: number };
 const line = store<Queued[]>([]);
@@ -104,35 +108,41 @@ export function closePopup(key: string) {
   if (line.get().some((other) => other.key === key)) line.set(line.get().filter((other) => other.key !== key));
 }
 
-export function Popup({ bottom }: { bottom: number }) {
+// `bottom` is the edge it stands on, from the foot of the screen (pixels, or a CSS length), `gap` how far above that.
+// It slides up from behind that edge and is never over what is below it (one at the top would come down the same way).
+export function Popup({ bottom, gap = 0 }: { bottom: number | string; gap?: number }) {
   const first = line.use()[0];
   useEffect(() => {
-    if (!first || first.tone === "bad") return;
-    const timer = window.setTimeout(() => closePopup(first.key), SHOWN_MS);
+    if (!first || first.stays) return;
+    const timer = window.setTimeout(() => closePopup(first.key), first.tone === "bad" ? BAD_SHOWN_MS : SHOWN_MS);
     return () => window.clearTimeout(timer);
   }, [first?.id]);
   useEffect(() => () => line.set([]), []); // left with the viewer
   if (!first) return null;
   return (
-    <div style={{ position: "fixed", left: 0, right: 0, bottom, display: "flex", justifyContent: "center", pointerEvents: "none", zIndex: 7002 }}>
+    <div style={{ position: "fixed", left: 0, right: 0, bottom, paddingBottom: gap, overflow: "hidden", display: "flex", justifyContent: "center", pointerEvents: "none", zIndex: 7002 }}>
       <div
+        key={first.id} // each one comes up anew
         role={first.tone === "bad" ? "alert" : "status"}
-        style={{ display: "flex", alignItems: "center", gap: 6, maxWidth: "min(560px, 90%)", minHeight: 32, padding: first.tone === "bad" ? "0 0 0 14px" : "0 14px", borderRadius: 32, background: FILLS[first.tone], color: "#fff", fontSize: 13, lineHeight: "16px", whiteSpace: "normal", wordBreak: "keep-all", overflowWrap: "anywhere", pointerEvents: "auto" }}
+        style={{ animation: "capturehdr-popup-in 300ms cubic-bezier(.2, .8, .2, 1)", display: "flex", alignItems: "center", gap: 10, maxWidth: "min(720px, 92%)", minHeight: 48, padding: first.tone === "bad" ? "0 0 0 20px" : "0 22px", borderRadius: 48, background: FILLS[first.tone], color: "#fff", fontSize: 17, lineHeight: "22px", whiteSpace: "normal", wordBreak: "keep-all", overflowWrap: "anywhere", pointerEvents: "auto" }}
       >
-        <Icon path={ICONS[first.tone]} />
-        <span style={{ padding: "4px 0" }}>{text(first)}</span>
+        {/* The close button only clears under the pointer: no change of color, the web page's own for buttons included. */}
+        <style>{`@keyframes capturehdr-popup-in { from { transform: translateY(calc(100% + ${gap}px)); } } .capturehdr-popup-close { opacity: .6; } .capturehdr-popup-close:hover { opacity: 1; box-shadow: none; } .capturehdr-popup-close:active { box-shadow: none; }`}</style>
+        <Icon path={ICONS[first.tone]} size={22} />
+        <span style={{ padding: "8px 0" }}>{text(first)}</span>
         {first.tone === "bad" && (
           <button
             type="button"
+            className="capturehdr-popup-close"
             title={strings.close}
             tabIndex={-1}
             onClick={(event) => {
               event.stopPropagation();
               closePopup(first.key);
             }}
-            style={{ flex: "none", width: 32, height: 32, marginLeft: 6, padding: 0, border: 0, borderRadius: 32, background: "transparent", color: "#fff", opacity: 0.7, display: "inline-flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}
+            style={{ flex: "none", width: 48, height: 48, marginLeft: 6, padding: 0, border: 0, borderRadius: 48, background: "transparent", color: "#fff", display: "inline-flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}
           >
-            <Icon path={CLOSE} />
+            <Icon path={CLOSE} size={22} />
           </button>
         )}
       </div>

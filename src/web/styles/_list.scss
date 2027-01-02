@@ -74,8 +74,8 @@
   align-items: center;
   justify-content: center;
   box-sizing: border-box;
-  min-width: 2.25rem;
-  height: 1.125rem;
+  min-width: 36px;
+  height: 18px;
   padding: 0 6px;
   border-radius: $radius;
   line-height: 1;
@@ -89,11 +89,11 @@
 
   // Square, for its icon.
   &--check {
-    min-width: 1.125rem;
+    min-width: 18px;
     padding: 0;
     background: $accent;
 
-    svg { width: .875rem; height: .875rem; }
+    svg { width: 14px; height: 14px; }
   }
 }
 
