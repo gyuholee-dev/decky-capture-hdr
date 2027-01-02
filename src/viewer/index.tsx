@@ -2,8 +2,12 @@ import { addEventListener, removeEventListener, toaster } from "@decky/api";
 import { Dropdown, Focusable, GamepadButton, GamepadEvent, Menu, MenuItem, Navigation, showContextMenu, showModal } from "@decky/ui";
 import { ReactNode, useEffect, useMemo, useRef, useState } from "react";
 
-import { deleteShots, getSettings, listShots, saveSettings, sendToWeb, Shot, viewHdr } from "../api";
+import { deleteShots, getSettings, listShots, saveSettings, sendToWeb, Shot, viewHdr, webInfo } from "../api";
 import { wrapInRow } from "../edges";
+import { failureOf } from "../failure";
+import { causeOf, closePopup, Popup, popup } from "../message";
+import { showPairing } from "../pairing-dialog";
+import { SentDialog } from "../sent-dialog";
 import { strings } from "../strings";
 import { Card } from "./card";
 import { DEV, listed, Sort, SORTS, UNSORTED, shownFolder } from "./listing";
@@ -83,7 +87,14 @@ export function Viewer() {
           ids.forEach((id) => deleted.current.add(id));
           setSelected(new Set());
           showRest(shots ?? []);
-          showRest(await deleteShots(ids));
+          closePopup("remove");
+          // A call that does not come through at all is the device's failure.
+          const answer = await deleteShots(ids).catch(async (error) => ({ shots: await listShots(), error: failureOf(error, "device") }));
+          if (answer.error) {
+            ids.forEach((id) => deleted.current.delete(id)); // what is still there comes back into the list
+            popup("remove", { tone: "bad", title: strings.removeFailed, cause: causeOf(answer.error) });
+          }
+          showRest(answer.shots);
         }}
       >
         {description}
@@ -95,7 +106,11 @@ export function Viewer() {
   const send = async (shot: Shot, watch?: () => ReactNode) => {
     const deliver = async () => {
       const { error } = await sendToWeb(shot.id);
-      toaster.toast(error ? { title: strings.sendFailed, body: error } : { title: strings.sentToWeb, body: shot.game || strings.unsorted });
+      if (error) return void toaster.toast({ title: strings.sendFailed, body: causeOf(error) });
+      const pair = () => showPairing({ shot: shot.id, children: watch?.() });
+      // With no browser paired yet there is none to have received it.
+      if ((await webInfo()).paired === 0) return pair();
+      showModal(<SentDialog onOther={pair}>{watch?.()}</SentDialog>);
     };
     const settings = await getSettings(); // as it is now: it may have been changed since the page came up
     if (settings.web) return deliver();
@@ -252,6 +267,8 @@ export function Viewer() {
             onDelete={(shot, watch) => confirmDelete([shot.id], strings.removeDescription, watch)}
           />
         )}
+        {/* Above Steam's button hints. */}
+        <Popup bottom={56} />
       </Focusable>
     </Focusable>
   );

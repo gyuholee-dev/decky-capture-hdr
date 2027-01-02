@@ -2,6 +2,8 @@
 // gives it as a table (every color of a grid, mapped by libplacebo), so the colors are those of the SDR screenshots.
 // What is made is kept (IndexedDB, which a page over plain http may use).
 
+import { AppError, fetchFile } from "../failure";
+
 const SIDE = 65; // the table's steps along each color
 const SLICES = 9; // the table's picture holds this many blue slices in a row
 const KEPT = 30; // the pictures kept, the newest ones
@@ -53,9 +55,7 @@ async function write(key: string, blob: Blob): Promise<void> {
 }
 
 async function get(url: string): Promise<Blob> {
-  const response = await fetch(url);
-  if (!response.ok) throw new Error(`${url}: ${response.status}`);
-  return response.blob();
+  return (await fetchFile(url)).blob();
 }
 
 // The brightest light in the picture, in nits, as its file says it (AVIF's clli box, PNG's cLLI chunk).
@@ -109,7 +109,7 @@ async function map(file: Blob, values: Uint8Array): Promise<Blob> {
   const { width, height } = bitmap;
   const canvas = new OffscreenCanvas(width, height);
   const gl = canvas.getContext("webgl2");
-  if (!gl) throw new Error("WebGL");
+  if (!gl) throw new AppError("browser", "graphics", "WebGL");
   try {
     const program = gl.createProgram()!;
     for (const [kind, source] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, FRAGMENT]] as const) {
@@ -133,7 +133,7 @@ async function map(file: Blob, values: Uint8Array): Promise<Blob> {
     gl.uniform1i(gl.getUniformLocation(program, "height"), height);
     gl.viewport(0, 0, width, height);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
-    if (gl.getError() !== gl.NO_ERROR) throw new Error("WebGL");
+    if (gl.getError() !== gl.NO_ERROR) throw new AppError("browser", "graphics", "WebGL");
     return await canvas.convertToBlob({ type: "image/png" });
   } finally {
     bitmap.close();

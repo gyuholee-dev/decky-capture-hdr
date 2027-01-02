@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import glob
 import hashlib
+import json
 import math
 import os
 import struct
@@ -31,6 +32,7 @@ from typing import Optional
 import decky
 
 from . import convert, hdr, xscreen
+from .errors import Failure
 
 PYTHON = "/usr/bin/python3"  # the system's: Decky's own Python is a frozen program that cannot run a script
 WINDOW = os.path.join(os.path.dirname(__file__), "hdr_window.py")
@@ -312,18 +314,24 @@ class HdrView:
     def _tell(self, process: subprocess.Popen, line: Optional[str], word: str) -> str:
         """Sends the window a line, if any, and waits for its answer, which is returned."""
         if line is not None:
-            process.stdin.write((line + "\n").encode())
-            process.stdin.flush()
+            try:
+                process.stdin.write((line + "\n").encode())
+                process.stdin.flush()
+            except BrokenPipeError:
+                pass  # it has ended: what it said last is read below
         watchdog = threading.Timer(20, process.kill)
         watchdog.start()
         try:
             for answer in iter(process.stdout.readline, b""):
                 if answer.startswith(word.encode()):
                     return answer.decode()
+                if answer.startswith(b"failed "):
+                    said = json.loads(answer[len(b"failed ") :])
+                    raise Failure(said["category"], said["code"], said["message"])
         finally:
             watchdog.cancel()
         with open(self.log, encoding="utf-8", errors="replace") as log:
-            raise RuntimeError("the HDR window stopped: %s" % log.read().strip()[-300:])
+            raise Failure("display", "stopped", "the HDR window stopped: %s" % log.read().strip()[-300:])
 
     def _restore(self) -> None:
         """Clears what a window that ended without giving up its place left on the screen."""

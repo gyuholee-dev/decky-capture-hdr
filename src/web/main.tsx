@@ -1,8 +1,10 @@
 // The web viewer: the saved screenshots in a browser on the same network, with the analysis of the plugin's viewer.
-import { FormEvent, MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 
 import type { Shot } from "../api";
+import { failureOf, responseFailure } from "../failure";
+import { causeOf, closePopup, Popup, popup } from "../message";
 import { isKorean, strings } from "../strings";
 import { DEV, listed, Sort, SORTS, UNSORTED } from "../viewer/listing";
 import { details, totals, when } from "../viewer/shot-text";
@@ -10,6 +12,7 @@ import { cacheKey, prune } from "./cache";
 import { Confirm } from "./confirm";
 import { Footer } from "./footer";
 import { useOpenPicture } from "./history";
+import { setLogging } from "./log";
 import { CHECK } from "./icons";
 import { Item, Menu, MenuAt } from "./menu";
 import { setToneMapper } from "./sdr";
@@ -26,20 +29,35 @@ import "./styles/web.scss";
 // is a file beside an SDR screenshot.
 export type WebShot = Shot & { hdrType: Shot["format"] | ""; hdrCopy: boolean };
 
-function Login({ onDone }: { onDone(): void }) {
-  const [password, setPassword] = useState("");
-  const [wrong, setWrong] = useState("");
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
-    const response = await fetch("login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password }) });
-    if (response.ok) onDone();
-    else setWrong(response.status === 429 ? strings.webLocked : strings.webWrong);
+// A code a QR code has brought in the address, taken out of it before the address is read for a picture.
+const scanned = /^#pair=([0-9]{6})$/.exec(location.hash)?.[1] ?? "";
+if (scanned) history.replaceState(history.state, "", location.pathname + location.search);
+
+// Comes in by a code: answers the screenshot to open, or why not.
+async function pair(code: string): Promise<{ shot: string; failed: string }> {
+  const response = await fetch("pair", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code }) });
+  if (response.ok) return { shot: (await response.json()).shot, failed: "" };
+  return { shot: "", failed: response.status === 429 ? strings.webLocked : response.status === 403 ? strings.webPairNone : strings.webPairWrong };
+}
+
+// What a browser that is not paired sees. The sixth digit sends the code.
+function Pair({ failed, onDone }: { failed: string; onDone(shot: string): void }) {
+  const [code, setCode] = useState("");
+  const [wrong, setWrong] = useState(failed);
+  const enter = async (value: string) => {
+    const digits = value.replace(/[^0-9]/g, "").slice(0, 6);
+    setCode(digits);
+    if (digits.length < 6) return;
+    const answer = await pair(digits);
+    if (!answer.failed) return onDone(answer.shot);
+    setWrong(answer.failed);
+    setCode("");
   };
   return (
-    <form className="login" onSubmit={submit}>
+    <form className="login" onSubmit={(event) => event.preventDefault()}>
       <span className="login__title">CaptureHDR</span>
-      <input type="password" autoComplete="current-password" placeholder={strings.webPassword} value={password} onChange={(event) => setPassword(event.target.value)} />
-      <button>{strings.webSignIn}</button>
+      <span className="muted">{strings.webPairHint}</span>
+      <input inputMode="numeric" autoComplete="one-time-code" autoFocus placeholder={strings.webPairCode} value={code} onChange={(event) => enter(event.target.value)} />
       <span className="muted">{wrong}</span>
     </form>
   );
@@ -51,7 +69,6 @@ const SELECTORS = ["Control", "Shift"];
 function App() {
   const [shots, setShots] = useState<WebShot[] | null>(null);
   const [locked, setLocked] = useState(false);
-  const [developing, setDeveloping] = useState(false);
   const [folder, setFolder] = useState("");
   const [sort, setSort] = useState<Sort>("newest");
   const [game, setGame] = useState("");
@@ -79,14 +96,24 @@ function App() {
     const joined = before ? list.filter((shot) => !before.has(shot.id)).sort(SORTS.oldest) : [];
     if (joined.length) setArrived(joined[joined.length - 1].id);
     setShots(list);
-    setDeveloping(response.headers.get("X-CaptureHDR-Dev") === "1");
+    setLogging(response.headers.get("X-CaptureHDR-Dev") === "1");
     // The folder screenshots are saved in, encoded: a header holds ASCII only.
     setFolder(decodeURIComponent(response.headers.get("X-CaptureHDR-Folder") ?? ""));
     setToneMapper(response.headers.get("X-CaptureHDR-ToneMapper") ?? "");
     prune(list.map(cacheKey));
   }, []);
+  const [pairFailed, setPairFailed] = useState("");
+  const cameIn = async (shot: string) => {
+    await load();
+    if (shot) show(shot);
+  };
   useEffect(() => {
-    load();
+    if (scanned) {
+      pair(scanned).then((answer) => {
+        setPairFailed(answer.failed); // shown to one that is not paired already
+        cameIn(answer.shot);
+      });
+    } else load();
     // Coming back to the tab reads the list again: screenshots taken meanwhile show up.
     const back = () => !document.hidden && load();
     document.addEventListener("visibilitychange", back);
@@ -166,8 +193,14 @@ function App() {
     const from = Math.max(0, open >= 0 ? open : sorted.findIndex((shot) => shot.id === at));
     const stays = (shot: WebShot) => !ids.includes(shot.id);
     const next = (sorted.slice(from).find(stays) ?? sorted.slice(0, from).reverse().find(stays))?.id ?? "";
-    const response = await fetch("delete", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids }) });
-    if (response.ok) {
+    closePopup("remove");
+    const response = await fetch("delete", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids }) }).catch((error) => failureOf(error, "network", "offline"));
+    // One that is no longer paired gets the pairing screen instead.
+    if (!(response instanceof Response) || (!response.ok && response.status !== 401)) {
+      const failure = response instanceof Response ? await responseFailure(response) : response;
+      popup("remove", { tone: "bad", title: strings.removeFailed, cause: causeOf(failure) });
+    }
+    if (response instanceof Response && response.ok) {
       setSelected((before) => new Set([...before].filter((id) => !ids.includes(id))));
       if (open < 0) focusNext.current = next;
       else if (next) show(next);
@@ -284,7 +317,7 @@ function App() {
     };
   });
 
-  if (locked) return <Login onDone={load} />;
+  if (locked) return <Pair failed={pairFailed} onDone={cameIn} />;
   return (
     <>
       <header className="header">
@@ -355,7 +388,7 @@ function App() {
         <View
           shots={sorted}
           index={open}
-          developing={developing}
+         
           paused={!!asking}
           onIndex={(index) => show(sorted[index].id)}
           onRemove={() => setAsking({ ids: [sorted[open].id], marked: false })}
@@ -397,6 +430,8 @@ function App() {
           onRemove={remove}
         />
       )}
+      {/* Above the footer, and the picture view's strip. */}
+      <Popup bottom={open >= 0 ? 160 : 64} />
     </>
   );
 }

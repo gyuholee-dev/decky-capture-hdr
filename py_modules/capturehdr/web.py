@@ -1,16 +1,15 @@
-"""Web access: the saved screenshots in a browser on the same network, behind a password. A browser can look at them
+"""Web access: the saved screenshots in a browser on the same network, for paired browsers (pairing.py). A browser can look at them
 and delete them; only files the plugin saved, never Steam's screenshots.
 
 A program of its own (python3 -m capturehdr.web DATA_DIR PASSWORD_FILE), run by the system's Python with the
 standard library alone; webservice.py starts it apart from Decky."""
 from __future__ import annotations
 
-import hmac
+import errno
 import json
 import logging
 import os
 import re
-import secrets
 import shutil
 import socket
 import subprocess
@@ -23,17 +22,18 @@ from email.utils import formatdate
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, urlsplit
 
-from . import convert, gamescope, hdr, sent
-from .settings import TONE_MAPPERS, Store, pictures_dir
+from . import convert, errors, gamescope, hdr, pairing, sent
+from .errors import Failure
+from .settings import TONE_MAPPERS, Store, pictures_dir, write_json
 from .shots import TYPES, Shots
+from .webservice import REPORT
 
 PORT = 8477
-LETTERS = "abcdefghjkmnpqrstuvwxyz23456789"  # without the ones that look alike
 # The web viewer as built (webpack.web.config.js).
 PAGE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "dist", "web")
 STATIC = {".js": "text/javascript; charset=utf-8", ".wasm": "application/wasm", ".png": "image/png", ".txt": "text/plain", ".css": "text/css; charset=utf-8", ".woff2": "font/woff2"}
 BEAT = 20  # seconds between the signs of life of a page's channel, by which a page that left is noticed
-TRIES, LOCKED_FOR = 5, 60  # wrong passwords before logging in waits, and for how many seconds
+TRIES, LOCKED_FOR = 5, 60  # wrong codes before pairing waits, and for how many seconds
 SHOWN = ("id", "game", "dev", "takenAt", "width", "height", "bytes", "format")
 BODY = 4096  # the most a request may send
 MANY = 1 << 20  # and one signed in, to name the files it deletes or downloads together
@@ -48,18 +48,13 @@ HEADERS = {
 KEPT = "private, max-age=31536000"
 
 
-def password(path: str) -> str:
-    """The password kept in this file, made if there is no file. An empty file, left by hand, means no password."""
+def open_to_all(path: str) -> bool:
+    """For developing: while this file is there and empty, browsers come in without pairing."""
     try:
         with open(path, encoding="ascii") as handle:
-            return handle.read().strip()
-    except FileNotFoundError:
-        pass
-    made = "".join(secrets.choice(LETTERS) for _ in range(8))
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as handle:
-        handle.write(made)
-    return made
+            return not handle.read().strip()
+    except (OSError, UnicodeError):
+        return False
 
 
 def address(port: int = PORT) -> str:
@@ -106,7 +101,6 @@ class Server(ThreadingHTTPServer):
 
     def __init__(self, shots: Shots, password_path: str, port: int = PORT, developing: bool = False):
         self.shots, self.password_path, self.developing = shots, password_path, developing
-        self.sessions: set = set()
         self.tables: dict = {}  # the tone mapping tables made so far
         self.failed, self.locked_until = 0, 0.0
         self.tries = threading.Lock()
@@ -152,7 +146,7 @@ class Handler(BaseHTTPRequestHandler):
         path, query = urlsplit(self.path)[2:4]
         if path == "/":
             return self._file(os.path.join(PAGE, "index.html"), "text/html; charset=utf-8", "no-cache")
-        # The page and its own files are given to anyone: the screenshots are what the password is for.
+        # The page and its own files are given to anyone: the screenshots are what pairing is for.
         if path.startswith("/static/"):
             return self._static(path[len("/static/"):])
         if not self._signed_in():
@@ -195,9 +189,9 @@ class Handler(BaseHTTPRequestHandler):
                     convert.to_sdr(wide, wide, out, tone_mapper)
                     with open(out, "rb") as handle:
                         body = handle.read()
-                except (OSError, RuntimeError, subprocess.SubprocessError):
+                except (OSError, RuntimeError, subprocess.SubprocessError) as error:
                     logging.getLogger(__name__).exception("no tone mapping table")
-                    return self.send_error(500)
+                    return self._failed(errors.of(error, "convert"))
             self.server.tables[(tone_mapper, nits)] = body
         self._send(200, "image/png", body, {"Cache-Control": KEPT})
 
@@ -215,29 +209,34 @@ class Handler(BaseHTTPRequestHandler):
             return self._seen(body)
         if path == "/zip":
             return self._zip(body)
-        if path != "/login":
+        if path != "/pair":
             return self.send_error(404)
         server = self.server
         if time.monotonic() < server.locked_until:
             return self.send_error(429)
-        # Asking for JSON keeps another site's form from logging in.
+        # Asking for JSON keeps another site's form from pairing.
         if self.headers.get_content_type() != "application/json":
             return self.send_error(400)
         try:
-            given = str(json.loads(body)["password"])
+            given = str(json.loads(body)["code"])
         except (ValueError, KeyError, TypeError):
             return self.send_error(400)
-        if not hmac.compare_digest(given.encode(), password(server.password_path).encode()):
-            with server.tries:
+        data_dir = os.path.dirname(server.shots.index)
+        with server.tries:
+            came = pairing.redeem(data_dir, given, sent.read(data_dir).get("at", 0))
+            if came is False:
                 server.failed += 1
                 if server.failed >= TRIES:
                     server.failed, server.locked_until = 0, time.monotonic() + LOCKED_FOR
+            elif came:
+                server.failed = 0
+        if came is None:
+            return self.send_error(403)  # no code is waited with
+        if came is False:
             return self.send_error(401)
-        server.failed = 0
-        session = secrets.token_urlsafe(32)
-        server.sessions.add(session)
-        cookie = "session=%s; HttpOnly; Max-Age=%d; Path=/; SameSite=Strict" % (session, 30 * 86400)
-        self._json({}, {"Set-Cookie": cookie})
+        token, shot = came
+        cookie = "session=%s; HttpOnly; Max-Age=%d; Path=/; SameSite=Strict" % (token, 365 * 86400)
+        self._json({"shot": shot}, {"Set-Cookie": cookie})
 
     def _delete(self, body: bytes):
         if not self._signed_in():
@@ -255,8 +254,9 @@ class Handler(BaseHTTPRequestHandler):
             for identifier in identifiers:
                 if self.server.shots.find(identifier):
                     self.server.shots.delete(identifier)
-        except OSError:
-            return self.send_error(500)
+        except OSError as error:
+            logging.getLogger(__name__).exception("not deleted")
+            return self._failed(errors.of(error, "storage"))
         self._json({}, {})
 
     def _sent(self):
@@ -273,12 +273,17 @@ class Handler(BaseHTTPRequestHandler):
         index = self.server.shots.index
         told, listed = None, changed_at(index)
         # Watching from before the first read, so that nothing is missed.
-        with gamescope.Written(sent.path(data_dir), index) as written:
+        with gamescope.Written(sent.path(data_dir), index, pairing.devices_path(data_dir)) as written:
             while True:
                 if changed_at(index) != listed:
                     listed = changed_at(index)
                     self.wfile.write(b"event: shots\ndata: {}\n\n")
+                key = self._browser()
+                if not key:
+                    return  # unpaired meanwhile
                 waiting = sent.read(data_dir)
+                if waiting and pairing.seen(data_dir, key) >= waiting["at"]:
+                    waiting = {}  # this browser has dealt with it
                 if waiting and not self.server.shots.find(waiting["id"]):
                     waiting = {}  # deleted meanwhile
                 if waiting != told:
@@ -298,7 +303,7 @@ class Handler(BaseHTTPRequestHandler):
             at = int(json.loads(body)["at"])
         except (ValueError, KeyError, TypeError):
             return self.send_error(400)
-        sent.seen(os.path.dirname(self.server.shots.index), at)
+        pairing.mark_seen(os.path.dirname(self.server.shots.index), self._browser(), at)
         self._json({}, {})
 
     def _zip(self, body: bytes):
@@ -333,13 +338,20 @@ class Handler(BaseHTTPRequestHandler):
         except OSError:
             self.close_connection = True  # the response stays unfinished
 
-    def _signed_in(self) -> bool:
+    def _browser(self) -> str:
+        """Which browser asks: a paired one by its name, or "" for one that may not."""
+        data_dir = os.path.dirname(self.server.shots.index)
         # Read by hand: cookies go by the host, so those of other programs on this device arrive here too.
         for part in self.headers.get("Cookie", "").split(";"):
             name, _, value = part.strip().partition("=")
-            if name == "session" and value in self.server.sessions:
-                return True
-        return not password(self.server.password_path)
+            if name == "session":
+                found = pairing.device(data_dir, value)
+                if found:
+                    return found
+        return pairing.OPEN if open_to_all(self.server.password_path) else ""
+
+    def _signed_in(self) -> bool:
+        return bool(self._browser())
 
     def _send(self, status: int, kind: str, body: bytes, extra: dict):
         self.send_response(status)
@@ -347,6 +359,10 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header(name, text)
         self.end_headers()
         self.wfile.write(body)
+
+    def _failed(self, failure: Failure):
+        """The page is told what failed by its category and code."""
+        self._send(500, "application/json", json.dumps(failure.info()).encode(), {"Cache-Control": "no-store"})
 
     def _json(self, value, extra: dict):
         self._send(200, "application/json", json.dumps(value).encode(), extra)
@@ -397,7 +413,13 @@ def notify(state: bytes) -> None:
 
 def main() -> None:
     data_dir, password_path = sys.argv[1:3]
-    server = Server(Shots(data_dir), password_path, developing=os.environ.get("CAPTUREHDR_DEV") == "1")
+    try:
+        server = Server(Shots(data_dir), password_path, developing=os.environ.get("CAPTUREHDR_DEV") == "1")
+    except Exception as error:  # the plugin reads why
+        taken = isinstance(error, OSError) and error.errno == errno.EADDRINUSE
+        failure = Failure("web", "port_in_use", str(error)) if taken else errors.of(error, "web", "server")
+        write_json(os.path.join(data_dir, REPORT), failure.info())
+        raise
     notify(b"READY=1")  # only now: a port that is taken makes the start fail
     server.serve_forever()
 

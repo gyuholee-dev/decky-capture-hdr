@@ -1,6 +1,8 @@
 import { addEventListener, removeEventListener, toaster } from "@decky/api";
 
 import { capture, Captured, devNamed, focusedApp } from "./api";
+import { causeOf } from "./message";
+import { readPanelState } from "./panel-notices";
 import { steamScreenshot } from "./steam-notice";
 import { strings } from "./strings";
 
@@ -39,7 +41,8 @@ export function watchScreenshots(): () => void {
   };
 
   const report = (result: Captured) => {
-    if (result.error) toaster.toast({ title: strings.failedToast, body: result.error });
+    readPanelState(); // what stays wrong is told by the panel
+    if (result.error) toaster.toast({ title: strings.failedToast, body: causeOf(result.error) });
   };
 
   const registration = steam.SteamClient?.GameSessions?.RegisterForScreenshotNotification(async (notification: any) => {

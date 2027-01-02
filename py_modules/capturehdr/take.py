@@ -10,7 +10,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Callable, List, Optional, Set, Tuple
 
-from . import convert, gamescope, hdr, look, screenbuffer, sharpening
+from . import convert, errors, gamescope, hdr, look, screenbuffer, sharpening
 from .settings import effective
 from .shots import Shots
 
@@ -71,6 +71,8 @@ def take(
     try:
         _take(settings, game, appid, software, shots, work, runtime_dir, claimed, saved, dev, captured)
         return saved
+    except Exception as error:
+        raise errors.of(error, "save")
     finally:
         for path in claimed:
             if path not in saved and os.path.isfile(path):

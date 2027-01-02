@@ -14,6 +14,7 @@ import zlib
 from typing import Dict, Tuple
 
 from . import convert, icc
+from .errors import Failure
 
 PLUGIN = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 SDR_WHITE_NITS = 203  # BT.2408: what a gain map counts its boost from
@@ -204,7 +205,7 @@ def _small_profile(data: bytes) -> bytes:
     """Replaces the gain map's color profile with a small one and corrects the file's index of its pictures."""
     header = data.find(b"MPF\0") + 4
     if header < 4 or data[header : header + 2] != b"MM":
-        raise RuntimeError("unexpected gain map JPG: no picture index")
+        raise Failure("convert", "bad_file", "unexpected gain map JPG: no picture index")
     directory = header + struct.unpack_from(">I", data, header + 4)[0]
     entries = None
     for index in range(struct.unpack_from(">H", data, directory)[0]):
@@ -212,10 +213,10 @@ def _small_profile(data: bytes) -> bytes:
         if tag == 0xB002:
             entries = header + value
     if entries is None:
-        raise RuntimeError("unexpected gain map JPG: no picture entries")
+        raise Failure("convert", "bad_file", "unexpected gain map JPG: no picture entries")
     second = header + struct.unpack_from(">I", data, entries + 16 + 8)[0]
     if data[second : second + 2] != b"\xff\xd8":
-        raise RuntimeError("unexpected gain map JPG: no gain map")
+        raise Failure("convert", "bad_file", "unexpected gain map JPG: no gain map")
     profile = icc.bt2020()
     segment = b"\xff\xe2" + struct.pack(">H", len(profile) + 16) + b"ICC_PROFILE\0\x01\x01" + profile
     segments, scan = _segments(data[second:])

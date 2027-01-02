@@ -1,4 +1,5 @@
 // A saved HDR picture as the screen's values: 10 bit PQ BT.2020, red in the low bits, as the plugin's viewer takes it.
+import { AppError } from "../failure";
 import decodeAvif, { init as initAvif } from "@jsquash/avif/decode";
 
 import { pq, srgbToLinear } from "./color";
@@ -15,7 +16,7 @@ const pack = (r: number, g: number, b: number) => r | (g << 10) | (b << 20);
 async function fromAvif(buffer: ArrayBuffer): Promise<Picture> {
   await initAvif();
   const image = await decodeAvif(buffer, { bitDepth: 10 });
-  if (!image) throw new Error("AVIF");
+  if (!image) throw new AppError("browser", "decode", "AVIF");
   const { width, height } = image;
   const data = image.data as unknown as Uint16Array; // four values a pixel
   const pixels = new Uint32Array(width * height);
@@ -32,7 +33,7 @@ export async function decodeNative(buffer: ArrayBuffer): Promise<Picture> {
   const { width, height } = bitmap;
   context ??= new OffscreenCanvas(1, 1).getContext("webgl2");
   const gl = context;
-  if (!gl || !gl.getExtension("EXT_color_buffer_float") || Math.max(width, height) > gl.getParameter(gl.MAX_TEXTURE_SIZE)) throw new Error("WebGL");
+  if (!gl || !gl.getExtension("EXT_color_buffer_float") || Math.max(width, height) > gl.getParameter(gl.MAX_TEXTURE_SIZE)) throw new AppError("browser", "graphics", "WebGL");
   const texture = gl.createTexture();
   const target = gl.createFramebuffer();
   gl.bindTexture(gl.TEXTURE_2D, texture);
@@ -45,7 +46,7 @@ export async function decodeNative(buffer: ArrayBuffer): Promise<Picture> {
   const failed = gl.getError() !== gl.NO_ERROR;
   gl.deleteFramebuffer(target);
   gl.deleteTexture(texture);
-  if (failed) throw new Error("WebGL");
+  if (failed) throw new AppError("browser", "graphics", "WebGL");
   const ten = (v: number) => (v <= 0 ? 0 : v >= 1 ? 1023 : (v * 1023 + 0.5) | 0);
   const pixels = new Uint32Array(width * height);
   for (let i = 0; i < pixels.length; i++) pixels[i] = pack(ten(data[i * 4]), ten(data[i * 4 + 1]), ten(data[i * 4 + 2]));
@@ -90,7 +91,7 @@ function metadata(jpeg: Uint8Array) {
       return { min: ratio(from), max: ratio(from + 8), gamma: ratio(from + 16), sdrOffset: ratio(from + 24), hdrOffset: ratio(from + 32) };
     });
   }
-  throw new Error("JPG without a gain map");
+  throw new AppError("convert", "bad_file", "JPG without a gain map");
 }
 
 // The values as they are in the file: no color profile is applied, and the gain map is data, not a picture.

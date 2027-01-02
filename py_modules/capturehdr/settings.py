@@ -11,13 +11,13 @@ PRESET_DEFAULTS = [
     {"format": "png", "quality": 100, "avifQuality": 90, "compression": 6, "size": 100},  # custom
 ]
 FORMATS = ("jpg", "png", "avif")
-CAPTURE_AREAS = ("game", "screen", "screenbuffer")  # "screenbuffer": the very signal sent to the screen
+CAPTURE_AREAS = ("game", "screen", "screenbuffer")  # "screenbuffer", the very signal sent to the screen: by command only
 TONE_MAPPERS = ("bt.2446a", "bt.2390", "spline", "mobius", "hable")  # names of libplacebo
 
 OPTION_DEFAULTS = {
     "captureArea": "game",
     "toneMapper": "bt.2446a",
-    "replaceSteamNotify": False,  # the notice of a screenshot is CaptureHDR's, at the capture, in place of Steam's
+    "replaceSteamNotify": True,  # the notice of a screenshot is CaptureHDR's, at the capture, in place of Steam's
     "resize": "lanczos",
     "advancedOptions": False,
     "jpgSubsampling": "444",

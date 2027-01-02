@@ -5,6 +5,7 @@ import { DropdownItem, Field, Focusable, PanelSection, PanelSectionRow, SliderFi
 import { OPTION_DEFAULTS, Options } from "./api";
 import { CollapsibleSection } from "./collapsible-section";
 import { KeepAll } from "./keep-all";
+import { PanelNotices } from "./panel-notices";
 import { ScrollPadding } from "./panel-style";
 import { ResetButton } from "./reset-button";
 import { strings } from "./strings";
@@ -51,24 +52,25 @@ export function SettingsView() {
       {/* Right before the section, as in the panel: its style reaches the section's last row from here. */}
       <ScrollPadding />
       <PanelSection>
+        <PanelNotices settings={settings} />
         <PanelSectionRow>
           {/* No button: the row itself opens the folder picker. */}
           <Field
             label={strings.folder}
-            description={<span style={{ wordBreak: "break-all" }}>{settings.folder}</span>}
+            description={<span style={{ whiteSpace: "normal", wordBreak: "break-all" }}>{settings.folder}</span>}
             focusable
             highlightOnFocus
             onActivate={chooseFolder}
             onClick={chooseFolder}
           />
         </PanelSectionRow>
-        <PanelSectionRow>{toggle("alwaysHdr", strings.alwaysHdr, strings.alwaysHdrDescription)}</PanelSectionRow>
         <PanelSectionRow>{toggle("replaceSteamNotify", strings.replaceSteamNotify, strings.replaceSteamNotifyDescription)}</PanelSectionRow>
+        <PanelSectionRow>{toggle("alwaysHdr", strings.alwaysHdr, strings.alwaysHdrDescription)}</PanelSectionRow>
         <PanelSectionRow>
           <ToggleField label={strings.web} description={<KeepAll>{strings.webDescription}</KeepAll>} checked={settings.web} onChange={(web) => changeSettings({ web })} />
         </PanelSectionRow>
         {/* The settings are saved first, so the server is up (or has failed) when this asks. */}
-        {settings.web && <WebInfo />}
+        <WebInfo web={settings.web} />
         <PanelSectionRow>{toggle("advancedOptions", strings.advancedOptions, strings.advancedOptionsDescription)}</PanelSectionRow>
         <CollapsibleSection storageKey="capture-hdr.open.save" disabled={!options.advancedOptions} title={strings.sectionSave}>
           <PanelSectionRow>{choice("resize", strings.resize, strings.resizeDescription, [["lanczos", "Lanczos"], ["bilinear", "Bilinear"], ["neighbor", "Nearest"]])}</PanelSectionRow>

@@ -1,10 +1,12 @@
 // One screenshot over the whole window, with the info box of the plugin's viewer and its analysis.
 import { MouseEvent, useEffect, useMemo, useRef, useState } from "react";
 
+import { causeOf, closePopup, popup } from "../message";
 import { strings } from "../strings";
 import { HeatLegend } from "../viewer/heat-legend";
 import { InfoBox } from "../viewer/info-box";
 import { useAnalysis } from "./analyzer";
+import { begin, log, since } from "./log";
 import { CHEVRONS, CLOSE } from "./icons";
 import { Footer, Hint } from "./footer";
 import { pressed } from "./keys";
@@ -17,34 +19,31 @@ import { sourceOf, Strip } from "./strip";
 
 const HELD = 10; // the open picture and the nine viewed before it
 
-// How long what is asked for took to be shown in full: from the change of `what` until the frame after `done`.
-function useLoadTime(what: string, done: boolean): number | null {
-  const started = useMemo(() => performance.now(), [what]);
-  const [took, setTook] = useState<{ what: string; time: number } | null>(null);
+// For the console: the picture or the view of it that is asked for, and when it is shown in full.
+function useLoadLog(what: string, done: boolean, asked: string) {
+  const started = useMemo(() => (begin(asked), performance.now()), [what]);
   useEffect(() => {
     if (!done) return;
     // Two frames on, what has just been drawn is on the screen.
     let frame = requestAnimationFrame(() => {
-      frame = requestAnimationFrame(() => setTook((before) => (before?.what === what ? before : { what, time: Math.round(performance.now() - started) })));
+      frame = requestAnimationFrame(() => log(`shown in full, ${since(started)} ms`));
     });
     return () => cancelAnimationFrame(frame);
   }, [what, done]);
-  return took?.what === what ? took.time : null;
 }
 
-// `developing`: the server was started for developing (CAPTUREHDR_DEV=1). `paused`: a question is asked over the view,
+// `paused`: a question is asked over the view,
 // and the keys are for it.
 interface Props {
   shots: WebShot[];
   index: number;
-  developing: boolean;
   paused: boolean;
   onIndex(index: number): void;
   onRemove(): void;
   onClose(): void;
 }
 
-export function View({ shots, index, developing, paused, onIndex, onRemove, onClose }: Props) {
+export function View({ shots, index, paused, onIndex, onRemove, onClose }: Props) {
   const shot = shots[index];
   const [shown, setShown] = useState(true); // the info box and, with it, the graphs
   const [view, setView] = useState(0); // what an HDR picture is shown as, as in the plugin's viewer
@@ -52,6 +51,17 @@ export function View({ shots, index, developing, paused, onIndex, onRemove, onCl
   const around = [shots[(index + 1) % shots.length], shots[(index - 1 + shots.length) % shots.length]];
   const answer = useAnalysis(shot, mode, around.filter((other) => other.id !== shot.id));
   const step = (by: number) => onIndex((index + by + shots.length) % shots.length);
+  useEffect(() => {
+    if (answer?.error) popup("analyze", { tone: "bad", title: strings.webAnalysisFailed, cause: causeOf(answer.error) });
+    else closePopup("analyze");
+  }, [shot.id, answer?.error]);
+  useEffect(
+    () => () => {
+      closePopup("analyze");
+      closePopup("copy");
+    },
+    [shot.id],
+  );
 
   // The picture being left, while the open one slides in: which way, and what was drawn over it.
   const last = useRef<Drawn>({});
@@ -128,7 +138,7 @@ export function View({ shots, index, developing, paused, onIndex, onRemove, onCl
   const [loaded, setLoaded] = useState("");
   const drawn = mode === 0 || (mode === 1 ? !!answer?.wave && !!answer.diagram : !!answer?.heat);
   const complete = loaded === source && (!shot.hdr || !!answer?.error || (!!answer?.measures && !answer.rough && drawn));
-  const took = useLoadTime(`${shot.id}:${view}`, complete);
+  useLoadLog(`${shot.id}:${view}`, complete, `open ${shot.id}: ${shot.hdr ? shot.hdrType || shot.format : shot.format} ${shot.width}×${shot.height}, ${(shot.bytes / 1e6).toFixed(1)} MB, view ${view}`);
   // The blurred filling follows only once the picture is in its place.
   const behind = at.from?.shot ?? shot;
 
@@ -188,13 +198,6 @@ export function View({ shots, index, developing, paused, onIndex, onRemove, onCl
           ))}
         {shown && <InfoBox shot={shot} measures={mode !== 0 && !answer?.error ? (answer?.measures ?? []) : null} />}
         {shown && !answer?.error && <HeatLegend mode={mode} bottom={16} />}
-        {developing && (
-          <div className="view__dev">
-            {answer?.cached && <div className="view__note">{strings.webCached}</div>}
-            {took !== null && <div className="view__note">{strings.webLoadTime.replace("{n}", took.toLocaleString())}</div>}
-          </div>
-        )}
-        {answer?.error && <div className="view__failed">{`${strings.webAnalysisFailed}: ${answer.error}`}</div>}
       </div>
       {shown && <Strip shots={shots} index={index} held={held} onIndex={onIndex} />}
       {shown && <Footer hints={hints} />}

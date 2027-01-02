@@ -7,6 +7,7 @@ import { InfoIcon, ViewerIcon } from "./icons";
 import { infoRoute } from "./info-page";
 import { viewerRoute } from "./viewer";
 import { KeepAll } from "./keep-all";
+import { PanelNotices } from "./panel-notices";
 import { ScrollPadding } from "./panel-style";
 import { ResetButton } from "./reset-button";
 import { strings } from "./strings";
@@ -48,7 +49,6 @@ function PresetGroup({ settings, change }: GroupProps) {
           <DropdownItem
             layout="below"
             label={strings.format}
-            description={<KeepAll>{strings.formatDescription}</KeepAll>}
             rgOptions={[{ data: "jpg", label: "JPG" }, { data: "png", label: "PNG" }, { data: "avif", label: "AVIF" }]}
             selectedOption={preset.format}
             onChange={(option) => changePreset({ format: option.data })}
@@ -110,6 +110,7 @@ export function Panel() {
     <>
       <ScrollPadding />
       <PanelSection>
+        <PanelNotices settings={settings} />
         <PanelSectionRow>
           <ButtonItem layout="below" onClick={openViewer}>
             <span style={{ display: "flex", justifyContent: "center", alignItems: "center", gap: 8 }}>
@@ -134,7 +135,6 @@ export function Panel() {
             rgOptions={[
               { data: "game", label: strings.captureGame },
               { data: "screen", label: strings.captureScreen },
-              { data: "screenbuffer", label: strings.captureBuffer },
             ]}
             selectedOption={options.captureArea}
             onChange={(option) => changeOptions({ captureArea: option.data })}

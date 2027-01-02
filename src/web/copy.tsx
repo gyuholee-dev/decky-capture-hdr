@@ -4,6 +4,8 @@
 // made SDR first if the file is an HDR one, and copied once it is in.
 import { CSSProperties, forwardRef, useState } from "react";
 
+import { AppError, failureOf } from "../failure";
+import { causeOf, closePopup, popup } from "../message";
 import { strings } from "../strings";
 import { CHECK } from "./icons";
 import type { WebShot } from "./main";
@@ -56,6 +58,8 @@ export const CopyFrame = forwardRef<HTMLIFrameElement, Props>(function CopyFrame
       if (busy) return;
       busy = true;
       onState("copying");
+      closePopup("copy");
+      const failed = (error: unknown) => popup("copy", { tone: "bad", title: strings.copyFailed, cause: causeOf(failureOf(error, "browser")) });
       let made = "";
       try {
         // The file itself holds PQ values: not a JPG with a gain map, nor an SDR file with the capture beside it.
@@ -63,12 +67,14 @@ export const CopyFrame = forwardRef<HTMLIFrameElement, Props>(function CopyFrame
         const image = inside.querySelector("img")!;
         await new Promise((resolve, reject) => {
           image.onload = resolve;
-          image.onerror = reject;
+          image.onerror = () => reject(new AppError("network", "load", image.src));
           image.src = new URL(made || `image/${shot.id}`, location.href).href;
         });
-        finish(inside.execCommand("copy") ? "copied" : "failed");
+        const copied = inside.execCommand("copy");
+        if (!copied) failed(new AppError("browser", "clipboard", "the copy command was refused"));
+        finish(copied ? "copied" : "failed");
       } catch (error) {
-        console.error(error);
+        failed(error);
         finish("failed");
       } finally {
         if (made) URL.revokeObjectURL(made);

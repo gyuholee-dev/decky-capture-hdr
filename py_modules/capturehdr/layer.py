@@ -17,6 +17,8 @@ import time
 from ctypes import POINTER, byref, c_char_p, c_int, c_long, c_uint, c_ulong, c_void_p
 from typing import List, Optional
 
+from errors import Failure  # beside this file, as it is run
+
 APP = 999999  # the window's app id; no game of Steam's has it
 STEAM = 769
 GIVE_WAY = 1.5  # seconds a game is in front before the window steps out of its way
@@ -56,7 +58,7 @@ class Layer:
         # A connection of its own: what it is told of is read here and nowhere else.
         self.display = x.XOpenDisplay(None)
         if not self.display:
-            raise RuntimeError("cannot open the X display")
+            raise Failure("display", "no_display", "cannot open the X display")
         self.root = x.XDefaultRootWindow(self.display)
         x.XSelectInput(self.display, self.root, PROPERTY_CHANGE)
         self.event = (c_long * 24)()
@@ -158,7 +160,7 @@ class Layer:
     def take(self, window: int) -> None:
         self.steam = self.find_steam()
         if not self.steam:
-            raise RuntimeError("Steam's window is not found")
+            raise Failure("display", "no_steam", "Steam's window is not found")
         self.window, self.since = window, None
         self.x.XSelectInput(self.display, self.steam, PROPERTY_CHANGE)
         self.apply()

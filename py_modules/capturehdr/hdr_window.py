@@ -18,13 +18,16 @@ With the argument "restore" it only clears what a window that ended badly left o
 from __future__ import annotations
 
 import ctypes
+import json
 import os
 import select
 import subprocess
 import sys
 from ctypes import POINTER, byref, c_char_p, c_float, c_int, c_long, c_uint32, c_uint64, c_ulong, c_void_p
 
-import layer  # beside this file, which is run as a program
+import errors  # beside this file, which is run as a program
+import layer
+from errors import Failure
 
 u32, u64, ptr = c_uint32, c_uint64, c_void_p
 
@@ -118,7 +121,7 @@ def open_display():
     x.XDisplayWidth.argtypes = x.XDisplayHeight.argtypes = [ptr, c_int]
     display = x.XOpenDisplay(None)
     if not display:
-        raise RuntimeError("cannot open the X display")
+        raise Failure("display", "no_display", "cannot open the X display")
     return x, display
 
 
@@ -180,7 +183,7 @@ class Screen:
         self.call("vkGetPhysicalDeviceSurfaceFormatsKHR", physical, surface, byref(formats), pairs)
         offered = {(pairs[i * 2], pairs[i * 2 + 1]) for i in range(formats.value)}
         if not supported.value or (FORMAT_A2B10G10R10, COLOR_SPACE_HDR10_ST2084) not in offered:
-            raise RuntimeError("the screen offers no HDR10 output")
+            raise Failure("display", "no_hdr", "the screen offers no HDR10 output")
 
         priority = c_float(1.0)
         queues = QueueInfo(family=0, count=1, priorities=ctypes.pointer(priority))
@@ -228,7 +231,7 @@ class Screen:
     def call(self, name: str, *arguments) -> None:
         result = getattr(self.vk, name)(*arguments)
         if result not in (0, 1000001003):  # success, or a swapchain that is merely not ideal
-            raise RuntimeError("%s returned %d" % (name, result))
+            raise Failure("display", "graphics", "%s returned %d" % (name, result))
 
     def create(self, name: str, description, handle_type, *owner):
         handle = handle_type()
@@ -289,7 +292,7 @@ class Screen:
         with open(path, "rb") as handle:
             data = handle.read()
         if len(data) != size:
-            raise RuntimeError("the picture has the wrong size")
+            raise Failure("display", "bad_picture", "the picture has the wrong size")
         if size > self.source_size:  # a larger one than any before
             if self.source:
                 self.vk.vkDestroyBuffer(self.device, self.source, None)
@@ -477,12 +480,16 @@ def main() -> None:
     if sys.argv[1:] == ["restore"]:
         layer.Layer().release()
         return
-    screen = Screen()
-    print("ready %d %d" % (screen.width, screen.height), flush=True)
     try:
-        run(screen)
-    finally:
-        screen.layer.release()
+        screen = Screen()
+        print("ready %d %d" % (screen.width, screen.height), flush=True)
+        try:
+            run(screen)
+        finally:
+            screen.layer.release()
+    except Exception as error:  # the backend is told what it was, and the log has the rest
+        print("failed " + json.dumps(errors.of(error, "display").info()), flush=True)
+        raise
 
 
 def run(screen: Screen) -> None:

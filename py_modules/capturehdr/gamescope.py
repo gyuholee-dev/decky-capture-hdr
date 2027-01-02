@@ -22,13 +22,16 @@ GAME = 1  # the game's picture only, at its own resolution
 SCREEN = 3  # what the screen shows: scaled and filtered, with whatever is drawn over the game
 SCREEN_BUFFER = 4  # the very pixels sent to the screen, tagged as sRGB with no primaries, also in HDR
 
+from .errors import Failure
+
 _TAKE_SCREENSHOT = 2  # request of gamescope_control
 _SCREENSHOT_TAKEN = 2  # event of gamescope_control
 _count = itertools.count()
 
 
-class CaptureError(Exception):
-    pass
+class CaptureError(Failure):
+    def __init__(self, code: str, message: str):
+        super().__init__("capture", code, message)
 
 
 def _string(text: str) -> bytes:
@@ -52,7 +55,7 @@ def _messages(sock: socket.socket):
             buffer = buffer[size:]
         chunk = sock.recv(4096)
         if not chunk:
-            raise CaptureError("gamescope closed the connection")
+            raise CaptureError("closed", "gamescope closed the connection")
         buffer += chunk
 
 
@@ -75,14 +78,35 @@ def _request(socket_path: str, path: str, kind: int, timeout: float) -> None:
             elif sender == callback:
                 break
         if not found:
-            raise CaptureError("gamescope_control is not available")
+            raise CaptureError("unavailable", "gamescope_control is not available")
         _send(sock, registry, 0, struct.pack("=I", found[0]) + _string("gamescope_control") + struct.pack("=II", found[1], control))
         _send(sock, control, _TAKE_SCREENSHOT, _string(path) + struct.pack("=II", kind, 0))
         for sender, opcode, _body in messages:
             if sender == control and opcode == _SCREENSHOT_TAKEN:
                 return
             if sender == display and opcode == 0:
-                raise CaptureError("gamescope rejected the request")
+                raise CaptureError("rejected", "gamescope rejected the request")
+
+
+def available(runtime_dir: str, timeout: float = 2.0) -> bool:
+    """Whether a screenshot could be asked for: gamescope answers and offers its control. Takes nothing."""
+    registry, callback = 2, 3
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+            sock.settimeout(timeout)
+            sock.connect(os.path.join(runtime_dir, "gamescope-0"))
+            _send(sock, 1, 1, struct.pack("=I", registry))  # get_registry
+            _send(sock, 1, 0, struct.pack("=I", callback))  # sync
+            for sender, opcode, body in _messages(sock):
+                if sender == registry and opcode == 0:
+                    _name, length = struct.unpack_from("=II", body)
+                    if body[8 : 8 + length - 1] == b"gamescope_control":
+                        return True
+                elif sender == callback:
+                    break
+    except (OSError, CaptureError):
+        pass
+    return False
 
 
 _IN_CLOSE_WRITE, _IN_MOVED_TO = 0x8, 0x80
@@ -102,7 +126,7 @@ class Written:
         if self.fd < 0 or libc.inotify_add_watch(self.fd, os.fsencode(self.folder), _IN_CLOSE_WRITE | _IN_MOVED_TO) < 0:
             error = os.strerror(ctypes.get_errno())
             self.__exit__()
-            raise CaptureError("cannot watch %s: %s" % (self.folder, error))
+            raise CaptureError("watch", "cannot watch %s: %s" % (self.folder, error))
         return self
 
     def __exit__(self, *_error):
@@ -119,7 +143,7 @@ class Written:
                 if data[offset : offset + length].rstrip(b"\0") in self.names:
                     return
                 offset += length
-        raise CaptureError("gamescope wrote no screenshot")
+        raise CaptureError("no_screenshot", "gamescope wrote no screenshot")
 
 
 def capture(target: str, kind: int, runtime_dir: str, timeout: float = 8.0) -> None:
@@ -133,7 +157,7 @@ def capture(target: str, kind: int, runtime_dir: str, timeout: float = 8.0) -> N
             _request(os.path.join(runtime_dir, "gamescope-0"), link, kind, timeout)
             written.wait(timeout)
     except OSError as error:
-        raise CaptureError("cannot reach gamescope: %s" % error)
+        raise CaptureError("unreachable", "cannot reach gamescope: %s" % error)
     finally:
         if os.path.islink(link):
             os.unlink(link)

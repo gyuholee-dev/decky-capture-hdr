@@ -1,7 +1,8 @@
 // The page's side of the two analysis workers.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 
 import { cacheKey } from "./cache";
+import { log } from "./log";
 import type { WebShot } from "./main";
 import type { Answer, Request } from "./worker";
 
@@ -67,14 +68,11 @@ export function useAnalysis(shot: WebShot, mode: number, neighbours: WebShot[]):
   const [shown, setShown] = useState<Answer | null>(null);
   const [exact, setExact] = useState<Answer | null>(null);
   const key = cacheKey(shot);
-  // Whether the values first shown of this picture, this time, were loaded from the storage. Values read from it
-  // after others were shown do not count.
-  const origin = useRef<{ key: string; cached: boolean } | null>(null);
   const arrived = (answer: Answer) => {
-    if (answer.measures && origin.current?.key !== key) origin.current = { key, cached: !!answer.cached };
+    const what = answer.error ? `failed: ${answer.error.category}.${answer.error.code}: ${answer.error.message}` : answer.cached ? "from storage" : answer.rough ? "rough values" : "exact values";
+    log(`analysis, ${what}${answer.times ? ` (ms: ${answer.times})` : ""}`);
   };
   useEffect(() => {
-    origin.current = null;
     onShown = (answer) => {
       if (answer.key !== key) return;
       arrived(answer);
@@ -111,7 +109,6 @@ export function useAnalysis(shot: WebShot, mode: number, neighbours: WebShot[]):
   return {
     key,
     mode,
-    cached: origin.current?.key === key && origin.current.cached,
     rough: !better && !!first?.rough,
     measures: better?.measures ?? first?.measures,
     wave: better?.wave ?? first?.wave,

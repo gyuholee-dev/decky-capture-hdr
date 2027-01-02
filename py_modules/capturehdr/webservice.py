@@ -3,9 +3,13 @@ Decky restarts, and with nothing left on the device to take away."""
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 
+from .errors import Failure
+
 UNIT = "capturehdr-web"
+REPORT = "web_error.json"
 PACKAGES = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # py_modules
 
 
@@ -20,14 +24,26 @@ class WebService:
             return
         await self.stop()
         developing = ["--setenv=CAPTUREHDR_DEV=1"] if os.path.exists(self.dev_mark) else []
-        failed = await self._run(
-            "systemd-run", "--user", "--quiet", "--collect", "--unit=" + UNIT, "--property=Type=notify",
-            "--property=TimeoutStartSec=20", "--setenv=PYTHONPATH=" + PACKAGES, *developing,
-            "/usr/bin/python3", "-B", "-m", "capturehdr.web", self.data_dir, self.password_path,
-        )
+        report = os.path.join(self.data_dir, REPORT)  # where the server says why it did not start
+        if os.path.exists(report):
+            os.remove(report)
+        try:
+            failed = await self._run(
+                "systemd-run", "--user", "--quiet", "--collect", "--unit=" + UNIT, "--property=Type=notify",
+                "--property=TimeoutStartSec=20", "--setenv=PYTHONPATH=" + PACKAGES, *developing,
+                "/usr/bin/python3", "-B", "-m", "capturehdr.web", self.data_dir, self.password_path,
+            )
+        except OSError as error:
+            raise Failure("web", "service", str(error))
         if failed:
             await self._run("systemctl", "--user", "reset-failed", UNIT)
-            raise OSError("The web server did not start (journalctl --user -u %s)" % UNIT)
+            try:
+                with open(report, encoding="utf-8") as handle:
+                    said = json.load(handle)
+                failure = Failure(said["category"], said["code"], said["message"])
+            except (OSError, ValueError, KeyError, TypeError):
+                failure = Failure("web", "service", "The web server did not start (journalctl --user -u %s)" % UNIT)
+            raise failure
         self.started = True
 
     async def stop(self) -> None:

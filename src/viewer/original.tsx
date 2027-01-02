@@ -1,11 +1,11 @@
 import { Focusable, GamepadButton, Menu, MenuItem, showContextMenu } from "@decky/ui";
 import { MouseEvent, ReactNode, useEffect, useRef, useState } from "react";
-import { toaster } from "@decky/api";
 
 import { getImage, peekPicture, Shot } from "../api";
 import { useCursor } from "../cursor";
 import { takeAll } from "../edges";
 import { useWindow } from "../hdr-overlay";
+import { causeOf, closePopup, popup } from "../message";
 import { useDarkSteamHints, useHiddenSteamHeader, useHiddenSteamHints, useOverlayState, useSeeThrough, useShoulderHintsFirst, useSideMenu, useSideMenuTopBar } from "../steam";
 import { strings } from "../strings";
 import { HeatLegend } from "./heat-legend";
@@ -38,7 +38,8 @@ export function Original({ shots, index, onIndex, onClose, onSend, onDelete }: {
   useHiddenSteamHeader(menu === 0);
   const near = shots.length > 1 ? [shots[(index + 1) % shots.length], shots[(index - 1 + shots.length) % shots.length]] : [];
   // An SDR picture that the window cannot show (a screen without HDR) is still on the page: nothing to report.
-  const { drawn, failed, measures } = useWindow(shot, mode, near, (error) => shot.hdr && toaster.toast({ title: strings.hdrFailed, body: error }));
+  const { drawn, failed, measures } = useWindow(shot, mode, near, (error) => shot.hdr && popup("show", { tone: "bad", title: strings.showFailed, cause: causeOf(error) }));
+  useEffect(() => () => closePopup("show"), [shot.id]); // it is about this picture
   // The list carries thumbnails. The original is read only when the window cannot show it: sending it takes about a
   // second, and every other answer of the backend waits behind it, the measures among them.
   const [original, setOriginal] = useState({ id: "", url: "" });

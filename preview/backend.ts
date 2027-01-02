@@ -1,6 +1,6 @@
 // Stand-in backend of the mockup: settings and a few made-up screenshots kept in memory.
 import { OPTION_DEFAULTS, PRESET_DEFAULTS } from "../src/api";
-import type { Settings, Shot, SyncPatch, SyncState } from "../src/api";
+import type { PanelState, Settings, Shot, SyncPatch, SyncState } from "../src/api";
 
 const DEFAULTS: Settings = {
   enabled: true,
@@ -41,18 +41,26 @@ let shots: Shot[] = Array.from({ length: 14 }, (_, index) => {
 
 let sync: SyncState = { enabled: false, server: "", folder: "", user: "", hasPassword: false, lastSync: 0, pending: 3, error: "" };
 
+// What the mockup's controls have made wrong.
+export const NOTHING_WRONG: PanelState = { storageLow: false, folderUnusable: false, toolMissing: false, captureUnavailable: false, web: null };
+export const wrong: PanelState = { ...NOTHING_WRONG };
+
 export async function call(name: string, args: unknown[]): Promise<unknown> {
   if (name === "get_settings") return settings;
   if (name === "save_settings") return (settings = args[0] as Settings);
   if (name === "reset_settings") return (settings = DEFAULTS);
   if (name === "list_shots") return shots;
-  if (name === "web_info") return { address: "http://192.168.0.10:8477", password: "k7m2qx9a", error: "" };
+  if (name === "panel_state") return { ...wrong };
+  if (name === "web_info") return { error: wrong.web, paired: 1 };
+  if (name === "start_pairing") return { code: "482913", address: "http://192.168.0.10:8477", qr: "", error: null };
+  if (name === "wait_pairing") return new Promise(() => {});
+  if (name === "cancel_pairing" || name === "unpair_all") return null;
   if (name === "get_image") return shots.find((shot) => shot.id === args[0])?.url ?? "";
   if (name === "capture") return null;
   if (name === "show_picture") return new Promise(() => {}); // no window here: the page's own picture stays
   if (name === "screen_ready" || name === "hide_picture" || name === "peek_picture" || name === "prepare_picture" || name === "view_hdr") return null;
-  if (name === "send_to_web") return { error: "" };
-  if (name === "delete_shots") return (shots = shots.filter((shot) => !(args[0] as string[]).includes(shot.id)));
+  if (name === "send_to_web") return { error: null };
+  if (name === "delete_shots") return { shots: (shots = shots.filter((shot) => !(args[0] as string[]).includes(shot.id))), error: null };
   if (name === "get_sync") return sync;
   if (name === "save_sync") {
     const { password, ...patch } = args[0] as SyncPatch;

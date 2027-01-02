@@ -56,6 +56,9 @@ export function Notices({ shots, arrived, onArrivedDone, onChanged, onOpen }: Pr
         setSent(told.id ? (told as Sent) : null);
       };
       source.addEventListener("shots", () => changed.current());
+      // Refused, not merely cut off (which it tries again by itself): reading the list shows whether this browser is
+      // still paired.
+      source.onerror = (event) => (event.target as EventSource).readyState === EventSource.CLOSED && changed.current();
     };
     follow();
     document.addEventListener("visibilitychange", follow);

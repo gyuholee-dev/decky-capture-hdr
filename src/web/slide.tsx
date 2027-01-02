@@ -2,6 +2,7 @@
 // side it is called from while the one before slides out. The thumbnail stands in until the picture is painted over it.
 import { CSSProperties, MouseEvent, useEffect, useRef, useState } from "react";
 
+import { log, since } from "./log";
 import type { WebShot } from "./main";
 import { sourceOf } from "./strip";
 
@@ -43,6 +44,25 @@ export function Slide(props: {
   // Once begun, reading goes on.
   const [reading, setReading] = useState(load);
   if (load && !reading) setReading(true);
+  // For the console: the open picture's file being asked for, and read.
+  const asked = useRef(0);
+  useEffect(() => {
+    if (!reading || !onReady) return;
+    asked.current = performance.now();
+    log("picture asked for");
+  }, [reading]);
+  const decoded = (image: HTMLImageElement) => {
+    const read = performance.now();
+    const cached = (performance.getEntriesByName(image.src).slice(-1)[0] as PerformanceResourceTiming | undefined)?.transferSize === 0;
+    if (onReady) log(`picture read in ${since(asked.current)} ms${cached ? " (browser cache)" : ""}`);
+    image
+      .decode()
+      .catch(() => undefined)
+      .then(() => {
+        if (onReady) log(`picture decoded in ${since(read)} ms`);
+        setReady(true);
+      });
+  };
   const open = !!onReady;
   useEffect(() => {
     if (ready) onReady?.(source);
@@ -57,7 +77,7 @@ export function Slide(props: {
             className={`view__image view__original ${ready ? "is-ready" : ""} ${drawn.heat ? "is-hidden" : ""}`}
             src={source}
             alt=""
-            onLoad={(event) => void event.currentTarget.decode().catch(() => undefined).then(() => setReady(true))}
+            onLoad={(event) => decoded(event.currentTarget)}
           />
         )}
         {drawn.heat && <Pixels className="view__fill" image={drawn.heat} />}

@@ -9,6 +9,8 @@ import zlib
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
 from xml.sax.saxutils import escape
 
+from .errors import Failure
+
 TIMEOUT = 120
 PQ = 16  # the transfer characteristic of HDR pictures
 # The brightness in nits that becomes white when tone mapping is not possible, measured against gamescope's own
@@ -26,9 +28,14 @@ def environment() -> Dict[str, str]:
 
 
 def run(command: List[str], stdin: Optional[bytes] = None, env: Optional[Dict[str, str]] = None) -> bytes:
-    done = subprocess.run(command, input=stdin, capture_output=True, env=env or environment(), timeout=TIMEOUT)
+    try:
+        done = subprocess.run(command, input=stdin, capture_output=True, env=env or environment(), timeout=TIMEOUT)
+    except FileNotFoundError as error:
+        raise Failure("convert", "no_tool", str(error))
+    except subprocess.TimeoutExpired as error:
+        raise Failure("convert", "timeout", str(error))
     if done.returncode != 0:
-        raise RuntimeError("%s failed: %s" % (command[0], done.stderr.decode(errors="replace").strip()[-300:]))
+        raise Failure("convert", "failed", "%s failed: %s" % (command[0], done.stderr.decode(errors="replace").strip()[-300:]))
     return done.stdout
 
 

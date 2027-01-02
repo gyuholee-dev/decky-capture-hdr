@@ -1,5 +1,6 @@
 """The screenshot last sent to the web viewer. The plugin writes it, the web server (a program of its own) watches the
-file and tells the open pages; one that opens later is told then."""
+file and tells the open pages; one that opens later is told then. Each paired browser deals with it for itself
+(pairing.py)."""
 from __future__ import annotations
 
 import json
@@ -27,8 +28,3 @@ def send(data_dir: str, identifier: str) -> None:
     os.makedirs(data_dir, exist_ok=True)
     write_json(path(data_dir), {"id": identifier, "at": time.time_ns() // 1_000_000})
 
-
-def seen(data_dir: str, at: int) -> None:
-    """A page has dealt with the one sent at `at`: it waits no longer. One sent since then goes on waiting."""
-    if read(data_dir).get("at") == at:
-        write_json(path(data_dir), {"id": "", "at": at})

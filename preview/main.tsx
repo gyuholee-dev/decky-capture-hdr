@@ -5,6 +5,7 @@ import { createRoot } from "react-dom/client";
 
 import plugin from "../src/index";
 import { router } from "./router";
+import { MessageControls } from "./message-controls";
 import { showView } from "../src/view";
 import backSvg from "@material-design-icons/svg/filled/arrow_back.svg";
 import "./preview.css";
@@ -50,6 +51,7 @@ function Preview() {
             <option value="ko">한국어</option>
           </select>
         </label>
+        <MessageControls popupLayer={!RoutePage} />
       </aside>
       {RoutePage && (
         <div className="page-window" style={{ "--fit": scale } as CSSProperties}>

@@ -1,27 +1,41 @@
-// Where to reach web access and with what password, shown while it is on.
-import { Field, PanelSectionRow } from "@decky/ui";
+// The browsers paired with web access, shown while it is on.
+import { Field, PanelSectionRow, showModal } from "@decky/ui";
 import { useEffect, useState } from "react";
 
-import { webInfo } from "./api";
+import { unpairAll, webInfo } from "./api";
+import { KeepAll } from "./keep-all";
+import { usePanelNotices } from "./message";
+import { showPairing } from "./pairing-dialog";
 import { strings } from "./strings";
+import { ConfirmDialog } from "./viewer/delete-dialog";
 
-export function WebInfo() {
+// Under the setting: the paired devices. None while the server has failed, which the panel's messages tell.
+export function WebInfo({ web }: { web: boolean }) {
+  const failed = usePanelNotices().some(([key]) => key === "web");
   const [info, setInfo] = useState<Awaited<ReturnType<typeof webInfo>> | null>(null);
+  const read = () => webInfo().then(setInfo);
   useEffect(() => {
-    webInfo().then(setInfo);
-  }, []);
-  if (!info) return null;
+    if (web) read();
+  }, [web]);
+  if (failed || !web || !info) return null;
 
-  const row = (label: string, value: string) => (
+  const row = (label: string, value: string, onPress?: () => void, aside?: string) => (
     <PanelSectionRow>
-      <Field label={label} description={<span style={{ wordBreak: "break-all" }}>{value}</span>} focusable highlightOnFocus />
+      <Field label={label} description={<KeepAll>{value}</KeepAll>} focusable highlightOnFocus onActivate={onPress} onClick={onPress}>
+        {aside && <span style={{ fontSize: 12 }}>{aside}</span>}
+      </Field>
     </PanelSectionRow>
   );
-  if (info.error) return row(strings.webFailed, info.error);
+  const unpair = () =>
+    showModal(
+      <ConfirmDialog title={strings.unpair} action={strings.unpairOk} warns onConfirm={() => unpairAll().then(read)}>
+        <KeepAll>{strings.unpairConfirm}</KeepAll>
+      </ConfirmDialog>,
+    );
   return (
     <>
-      {row(strings.webAddress, info.address || strings.webOffline)}
-      {row(strings.webPassword, info.password || strings.webNoPassword)}
+      {row(strings.pairAdd, strings.pairAddDescription, () => showPairing({ onPaired: read }), info.paired > 0 ? strings.pairedCount.replace("{n}", String(info.paired)) : undefined)}
+      {info.paired > 0 && row(strings.unpair, strings.unpairDescription, unpair)}
     </>
   );
 }
