@@ -7,9 +7,13 @@
   flex: none;
   gap: 8px;
   overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain; // at its ends, not the browser's going back and forth
   padding: 8px 16px;
   background: $surface;
   scrollbar-width: none;
+
+  &.is-dragging, &.is-dragging &__cell { cursor: grabbing; }
 
   &__cell {
     flex: none;

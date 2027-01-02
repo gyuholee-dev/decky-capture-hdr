@@ -10,10 +10,13 @@ import { DEV, listed, Sort, SORTS, UNSORTED } from "../viewer/listing";
 import { details, totals, when } from "../viewer/shot-text";
 import { cacheKey, prune } from "./cache";
 import { Confirm } from "./confirm";
+import { env } from "./env";
 import { Footer } from "./footer";
 import { useOpenPicture } from "./history";
 import { setLogging } from "./log";
-import { CHECK } from "./icons";
+import { CHECK, CLOSE, DOWNLOAD, SELECT_ALL, TRASH } from "./icons";
+import { useLongPress } from "./long-press";
+import { MobileBar } from "./mobile-bar";
 import { Item, Menu, MenuAt } from "./menu";
 import { setToneMapper } from "./sdr";
 import { pressed } from "./keys";
@@ -62,6 +65,22 @@ function Pair({ failed, onDone }: { failed: string; onDone(shot: string): void }
     </form>
   );
 }
+
+// A finger that taps a control gives it the focus, as the keys do: not every browser does that by itself, and none
+// shows it. The page's own sides and the footer are left as they are.
+let touching = false;
+document.addEventListener("pointerdown", (event) => (touching = event.pointerType === "touch"), true);
+document.addEventListener(
+  "click",
+  (event) => {
+    const control = touching && (event.target as Element).closest<HTMLElement>("button:not(.view__side, .footer__key, .mobile-bar__button), a.button");
+    if (!control) return;
+    control.classList.add("is-touched");
+    control.addEventListener("blur", () => control.classList.remove("is-touched"), { once: true });
+    control.focus();
+  },
+  true,
+);
 
 // The keys that select the card with the focus.
 const SELECTORS = ["Control", "Shift"];
@@ -168,6 +187,18 @@ function App() {
     });
   };
   const marked = sorted.filter((shot) => selected.has(shot.id));
+  // In mobile mode a card held down is selected, or unselected; and while any is selected, so is one that is tapped.
+  const toggle = (id: string) => {
+    (document.activeElement as HTMLElement | null)?.blur(); // the focus's white would cover the selection's color
+    put(id, !selected.has(id));
+  };
+  const held = useLongPress(toggle);
+  const tap = (event: MouseEvent, id: string) => {
+    // The click that ends a long press has given the card the focus again.
+    if (held.ended(event.detail)) return (document.activeElement as HTMLElement | null)?.blur();
+    if (marked.length > 0) toggle(id);
+    else click(event, id);
+  };
   const askRemove = () => marked.length > 0 && setAsking({ ids: marked.map((shot) => shot.id), marked: true });
   const selectAll = () => setSelected(new Set(sorted.map((shot) => shot.id)));
   // The menu of the card with the focus, by the keyboard: as the right button opens it, in the middle of the card.
@@ -227,7 +258,10 @@ function App() {
     const context = (event: globalThis.MouseEvent) => {
       const target = event.target as HTMLElement;
       if (target.closest("input")) return;
+      // In mobile mode the page has no menu of its own, and the browser's only over the open picture.
+      if (env.mobile && target.closest(".view__frame")) return;
       event.preventDefault();
+      if (env.mobile) return target.closest(".card") ? held.fire() : undefined;
       if (locked || open >= 0 || asking) return;
       const shot = sorted.find((one) => one.id === target.closest<HTMLElement>(".card")?.dataset.id);
       // On a Mac, Ctrl and a click is the right button: it still selects.
@@ -370,10 +404,10 @@ function App() {
         {shots?.length === 0 && <div className="note">{strings.empty}</div>}
         <div className="grid">
           {sorted.map((shot) => (
-            <button key={shot.id} data-id={shot.id} className={menu?.card === shot.id ? "card is-menu" : "card"} onFocus={() => setAt(shot.id)} aria-pressed={selected.has(shot.id)} onClick={(event) => click(event, shot.id)}>
-              <img className="card__glow" src={`thumb/${shot.id}`} loading="lazy" alt="" />
+            <button key={shot.id} data-id={shot.id} className={menu?.card === shot.id ? "card is-menu" : "card"} onFocus={() => setAt(shot.id)} aria-pressed={selected.has(shot.id)} {...(env.mobile ? held.handlers(shot.id) : {})} onClick={(event) => (env.mobile ? tap(event, shot.id) : click(event, shot.id))}>
+              <img className="card__glow" draggable={false} src={`thumb/${shot.id}`} loading="lazy" alt="" />
               <span className="card__picture">
-                <img className="card__image" src={`thumb/${shot.id}`} loading="lazy" alt="" />
+                <img className="card__image" draggable={false} src={`thumb/${shot.id}`} loading="lazy" alt="" />
                 <span className="card__badges card__badges--left">
                   {selected.has(shot.id) && (
                     <span className="badge badge--check">
@@ -409,7 +443,17 @@ function App() {
           onClose={close}
         />
       )}
-      {open < 0 && sorted.length > 0 && (
+      {env.mobile && open < 0 && marked.length > 0 && (
+        <MobileBar
+          items={[
+            { icon: SELECT_ALL, label: strings.selectAll, on: marked.length === sorted.length, onPress: () => (marked.length === sorted.length ? setSelected(new Set()) : selectAll()) },
+            { icon: TRASH, label: strings.removeSelected, onPress: askRemove },
+            { icon: DOWNLOAD, label: strings.webDownload, onPress: downloadMarked },
+            { icon: CLOSE, label: strings.cancel, onPress: () => setSelected(new Set()) },
+          ]}
+        />
+      )}
+      {!env.mobile && open < 0 && sorted.length > 0 && (
         <Footer
           hints={[
             { keys: ["Ctrl"], label: strings.select },
@@ -444,7 +488,7 @@ function App() {
           onRemove={remove}
         />
       )}
-      <Popup bottom="var(--area-bottom, 0px)" gap={8} />
+      <Popup bottom="calc(var(--area-bottom, 0px) + var(--bar-room, 0px))" gap={8} />
     </>
   );
 }

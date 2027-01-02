@@ -1,0 +1,66 @@
+@use "vars" as *;
+
+// On a wide screen it lies over the page, no wider than its buttons need; on a phone's it is a bar of the full width.
+$phone: 599px;
+$float: 16px; // off the bottom edge
+
+.mobile-bar {
+  position: fixed;
+  right: 0;
+  bottom: calc(#{$float} + env(safe-area-inset-bottom));
+  left: 0;
+  z-index: 3;
+  display: flex;
+  overflow: hidden;
+  width: 300px;
+  margin: 0 auto;
+  border-radius: 12px;
+  background: $button;
+  box-shadow: 0 8px 24px rgb(0 0 0 / .6);
+  animation: mobile-bar-in $slide;
+
+  &__button {
+    display: flex;
+    flex: 1;
+    justify-content: center;
+    align-items: center;
+    padding: 12px 4px;
+    border-radius: 0;
+    background: none;
+    color: $text;
+
+    svg { width: 28px; height: 28px; }
+    &.is-on { color: $accent; }
+  }
+}
+@keyframes mobile-bar-in { from { transform: translateY(calc(100% + #{$float})); } }
+
+// Room under the last cards to scroll them clear of it, and over it for the popup.
+@media (min-width: #{$phone + 1px}) {
+  .list:has(~ .mobile-bar) { padding-bottom: 76px; }
+  :root:has(.mobile-bar) { --bar-room: 76px; }
+}
+@media (max-width: $phone) {
+  .mobile-bar {
+    position: static;
+    width: auto;
+    margin: 0;
+    // Clear of the line a phone draws along its bottom edge.
+    padding-bottom: env(safe-area-inset-bottom);
+    border-radius: 0;
+    background: $panel;
+    box-shadow: none;
+  }
+}
+
+// A long press is the page's own to act on: the browser answers it with no menu, callout or selection of words. Over
+// the open picture its own menu is let through, to share or save it.
+html[data-mobile] {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+
+  input { -webkit-user-select: text; user-select: text; }
+  img { -webkit-user-drag: none; }
+  .view__frame img { -webkit-touch-callout: default; }
+}

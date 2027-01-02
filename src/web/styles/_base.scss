@@ -17,6 +17,8 @@ input { user-select: text; }
 
 // Nothing leans: <i> serves as an icon's element, and no text is set in italics.
 *, *::before, *::after { font-style: normal; }
+// No color of the browser's own over what a finger touches (Chrome on a phone): each part has its own states.
+:root { -webkit-tap-highlight-color: transparent; }
 
 button, input, .button {
   max-width: 100%;
@@ -33,7 +35,7 @@ button, input, .button {
 }
 button, .button {
   @include hover;
-  &:focus-visible { outline: 0; background: $focus; color: $focus-text; }
+  &:focus-visible, &:where(.is-touched):focus { outline: 0; background: $focus; color: $focus-text; }
 }
 input { cursor: text; }
 

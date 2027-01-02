@@ -48,7 +48,7 @@
 
     // Always this size, 16:10: a picture of another shape fills it, cut at its sides or its top and bottom.
     img { flex: none; width: 96px; height: 60px; object-fit: cover; border-radius: $radius; }
-    &:focus-visible { outline: 0; background: $focus; color: $focus-text; }
+    &:focus-visible, &:where(.is-touched):focus { outline: 0; background: $focus; color: $focus-text; }
   }
   &__words { display: flex; flex-direction: column; min-width: 0; white-space: normal; word-break: keep-all; font-size: $text-4; font-weight: $regular; }
   &__name { overflow: hidden; color: $sub; text-overflow: ellipsis; white-space: nowrap; }
@@ -64,6 +64,6 @@
     // Its mark only clears under the pointer; the color is the whole notice's.
     svg { width: $icon; height: $icon; opacity: .6; transition: opacity $fade; }
     &:hover svg { opacity: 1; }
-    &:focus-visible { outline: 0; background: $focus; color: $focus-text; }
+    &:focus-visible, &:where(.is-touched):focus { outline: 0; background: $focus; color: $focus-text; }
   }
 }

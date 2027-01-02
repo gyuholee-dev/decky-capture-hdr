@@ -12,6 +12,7 @@ import { Footer, Hint } from "./footer";
 import { pressed } from "./keys";
 import { CopyButton } from "./copy";
 import { Menu, MenuAt } from "./menu";
+import { env } from "./env";
 import { Select } from "./select";
 import type { WebShot } from "./main";
 import { Drawn, Slide } from "./slide";
@@ -48,9 +49,12 @@ export function View({ shots, index, paused, onIndex, onRemove, onClose }: Props
   const [shown, setShown] = useState(true); // the info box and, with it, the graphs
   const [view, setView] = useState(0); // what an HDR picture is shown as, as in the plugin's viewer
   const mode = shot.hdr && (view !== 1 || shown) ? view : 0;
-  const around = [shots[(index + 1) % shots.length], shots[(index - 1 + shots.length) % shots.length]];
-  const answer = useAnalysis(shot, mode, around.filter((other) => other.id !== shot.id));
-  const step = (by: number) => onIndex((index + by + shots.length) % shots.length);
+  const around = [shots[index + 1], shots[index - 1]].filter(Boolean);
+  const answer = useAnalysis(shot, mode, around);
+  // The list does not go round: at its ends there is nothing further.
+  const atStart = index === 0;
+  const atEnd = index === shots.length - 1;
+  const step = (by: number) => shots[index + by] && onIndex(index + by);
   useEffect(() => {
     if (answer?.error) popup("analyze", { tone: "bad", title: strings.webAnalysisFailed, cause: causeOf(answer.error) });
     else closePopup("analyze");
@@ -67,9 +71,7 @@ export function View({ shots, index, paused, onIndex, onRemove, onClose }: Props
   const last = useRef<Drawn>({});
   const [at, setAt] = useState<{ index: number; shot: WebShot; from: { shot: WebShot; drawn: Drawn; by: "next" | "previous" } | null }>({ index, shot, from: null });
   if (at.shot.id !== shot.id) {
-    const gap = index - at.index;
-    // Past an end the pictures go round: the short way is the one taken.
-    const forward = Math.abs(gap) > shots.length / 2 ? gap < 0 : gap >= 0;
+    const forward = index >= at.index;
     setAt({ index, shot, from: { shot: at.shot, drawn: last.current, by: forward ? "next" : "previous" } });
   }
   const drawnNow: Drawn = { heat: mode >= 2 ? answer?.heat : undefined, diagram: mode === 1 ? answer?.diagram : undefined, wave: mode === 1 ? answer?.wave : undefined };
@@ -82,8 +84,8 @@ export function View({ shots, index, paused, onIndex, onRemove, onClose }: Props
   useEffect(() => (document.activeElement as HTMLElement | null)?.blur(), []);
   const hints: Hint[] = [
     ...(shot.hdr ? [{ button: "X" as const, label: strings.hdrViews[(view + 1) % strings.hdrViews.length], onPress: () => setView((value) => (value + 1) % strings.hdrViews.length) }] : []),
-    { button: "LB", label: strings.previous, onPress: () => step(-1) },
-    { button: "RB", label: strings.next, onPress: () => step(1) },
+    ...(atStart ? [] : [{ button: "LB" as const, label: strings.previous, onPress: () => step(-1) }]),
+    ...(atEnd ? [] : [{ button: "RB" as const, label: strings.next, onPress: () => step(1) }]),
     { button: "MENU", label: strings.menu, onPress: () => openMenu(innerWidth / 2, innerHeight / 2) },
     { button: "A", label: strings.fullScreen, onPress: () => setShown((value) => !value) },
     { button: "SAVE", label: strings.webDownload, onPress: () => download.current?.click() },
@@ -91,6 +93,7 @@ export function View({ shots, index, paused, onIndex, onRemove, onClose }: Props
   ];
   const [menu, setMenu] = useState<MenuAt | null>(null);
   const openMenu = (x: number, y: number) => {
+    if (env.mobile) return;
     setMenu({
       x,
       y,
@@ -118,7 +121,8 @@ export function View({ shots, index, paused, onIndex, onRemove, onClose }: Props
     document.addEventListener("keydown", key);
     return () => document.removeEventListener("keydown", key);
   });
-  // A click on the left or right quarter changes the picture; in between, it hides or shows the information.
+  // A click on the left or right quarter changes the picture; in between, it hides or shows the information. The
+  // quarters are the picture's, and in full screen the whole stage's: what the picture leaves empty takes clicks too.
   const click = (event: MouseEvent<HTMLDivElement>) => {
     const box = event.currentTarget.getBoundingClientRect();
     const at = (event.clientX - box.left) / box.width;
@@ -151,8 +155,10 @@ export function View({ shots, index, paused, onIndex, onRemove, onClose }: Props
         if (target.closest("button, a") && !target.closest(".select, .menu")) event.preventDefault();
       }}
       onContextMenu={(event) => {
+        // In mobile mode the view has no menu of its own, and the browser's only over the picture.
+        if (env.mobile && (event.target as HTMLElement).closest(".view__frame")) return;
         event.preventDefault();
-        openMenu(event.clientX, event.clientY);
+        if (!env.mobile) openMenu(event.clientX, event.clientY);
       }}
     >
       {/* Only out of sight in full screen: downloading goes by its link. */}
@@ -169,7 +175,7 @@ export function View({ shots, index, paused, onIndex, onRemove, onClose }: Props
         <CopyButton key={shot.id} shot={shot} />
         <a ref={download} className="button view__download" href={`image/${shot.id}?download=1`} download>{strings.webDownload}</a>
       </div>
-      <div className="view__stage">
+      <div className="view__stage" onClick={shown ? undefined : click}>
         {/* The picture again, filling what it leaves empty: blurred, so the small one will do. */}
         <img key={`back:${behind.id}`} className={`view__backdrop ${at.from ? "is-away" : ""}`} src={`thumb/${behind.id}`} alt="" />
         <div className="view__shade" />
@@ -185,11 +191,11 @@ export function View({ shots, index, paused, onIndex, onRemove, onClose }: Props
             setLoaded(source);
             setHeld((ids) => [shot.id, ...ids.filter((id) => id !== shot.id)].slice(0, HELD));
           }}
-          onClick={click}
+          onClick={shown ? click : undefined}
         />
         {/* The sides of the stage, its whole height. They leave the focus where it is: Space stays the A button. */}
         {shown &&
-          ([["previous", -1], ["next", 1]] as const).map(([side, by]) => (
+          ([["previous", -1], ["next", 1]] as const).filter(([, by]) => shots[index + by]).map(([side, by]) => (
             <button key={side} className={`view__side view__side--${side}`} tabIndex={-1} title={strings[side]} onMouseDown={(event) => event.preventDefault()} onClick={() => step(by)}>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                 <path d={CHEVRONS[side]} />
@@ -200,7 +206,7 @@ export function View({ shots, index, paused, onIndex, onRemove, onClose }: Props
         {shown && !answer?.error && <HeatLegend mode={mode} bottom={16} />}
       </div>
       {shown && <Strip shots={shots} index={index} held={held} onIndex={onIndex} />}
-      {shown && <Footer hints={hints} />}
+      {shown && !env.mobile && <Footer hints={hints} />}
       {menu && <Menu key={`${menu.x},${menu.y}`} {...menu} onClose={() => setMenu(null)} />}
     </div>
   );
