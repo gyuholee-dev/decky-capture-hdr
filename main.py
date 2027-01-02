@@ -251,12 +251,13 @@ class Plugin:
                 raise self.web_error
             address = web.address()
             if not address:
-                return {"code": "", "address": "", "qr": "", "error": None}
+                return {"code": "", "address": "", "qr": "", "seconds": 0, "error": None}
             code = await in_thread(pairing.start, decky.DECKY_PLUGIN_RUNTIME_DIR, shot)
-            return {"code": code, "address": address, "qr": await self._qr("%s/#pair=%s" % (address, code)), "error": None}
+            picture = await self._qr("%s/#pair=%s" % (address, code))
+            return {"code": code, "address": address, "qr": picture, "seconds": pairing.SECONDS, "error": None}
         except Exception as error:
             decky.logger.exception("Starting pairing failed")
-            return {"code": "", "address": "", "qr": "", "error": errors.of(error, "web").info()}
+            return {"code": "", "address": "", "qr": "", "seconds": 0, "error": errors.of(error, "web").info()}
 
     async def _qr(self, text: str) -> str:
         """A QR code of `text` as a picture's address, by the system's qrencode; "" without it."""

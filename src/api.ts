@@ -108,7 +108,7 @@ export interface PanelState {
 }
 export const panelState = callable<[], PanelState>("panel_state"); // what keeps a main function from working now
 export const webInfo = callable<[], { error: Failure | null; paired: number }>("web_info");
-export const startPairing = callable<[shot: string], { code: string; address: string; qr: string; error: Failure | null }>("start_pairing");
+export const startPairing = callable<[shot: string], { code: string; address: string; qr: string; seconds: number; error: Failure | null }>("start_pairing");
 export const waitPairing = callable<[code: string], boolean>("wait_pairing"); // answers when a browser comes in, or the code is over
 export const cancelPairing = callable<[code: string], void>("cancel_pairing");
 export const unpairAll = callable<[], void>("unpair_all");

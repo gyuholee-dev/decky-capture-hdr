@@ -481,10 +481,12 @@ export const showModal = (modal: ReactElement) => {
 };
 
 // The preview's panel is always on screen.
-// A dialog stands over the page, as Steam's does; a click beside it closes it.
+// A dialog stands over the page, as Steam's does; a click beside it closes it. Its width, edge and text size are
+// what was measured on the device (the screen's pixels divided by 1.88).
+// The text is a little over the device's 16: the browser's letters are narrower, and this wraps Korean where it does.
 export const ModalRoot = ({ children, closeModal }: { children?: ReactNode; closeModal?(): void }) => (
   <div onClick={(event) => event.target === event.currentTarget && closeModal?.()} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 1000 }}>
-    <div className="preview-dialog-body" style={{ background: "#23262e", paddingTop: 24, width: 520, maxWidth: "90vw", maxHeight: "90vh", overflow: "auto", borderRadius: 4, boxSizing: "border-box", fontSize: 14 }}>
+    <div className="preview-dialog-body" style={{ background: "#23262e", border: "1px solid #3d4049", padding: 28, width: 658, maxWidth: "95vw", maxHeight: "95vh", overflow: "auto", boxSizing: "border-box", fontSize: 16.9, lineHeight: 1.42 }}>
       {children}
     </div>
   </div>

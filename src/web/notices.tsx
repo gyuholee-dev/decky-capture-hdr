@@ -20,12 +20,11 @@ interface Props {
   onOpen(id: string): void;
 }
 
-// `picture` is for the mockup, which has no server to read one from.
-export function Notice({ shot, title, picture = `thumb/${shot.id}`, onOpen, onDismiss }: { shot: WebShot; title: string; picture?: string; onOpen(): void; onDismiss(): void }) {
+function Notice({ shot, title, onOpen, onDismiss }: { shot: WebShot; title: string; onOpen(): void; onDismiss(): void }) {
   return (
     <div className="notice" role="status">
       <button className="notice__open" onClick={onOpen}>
-        <img src={picture} alt="" />
+        <img src={`thumb/${shot.id}`} alt="" />
         <span className="notice__words">
           <span>{title}</span>
           <span className="notice__name">{shot.game || strings.unsorted}</span>
