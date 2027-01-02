@@ -30,14 +30,14 @@ export const toaster = {
             close();
             onClick?.();
           },
-          style: { position: "fixed", right: 16, bottom: 16, zIndex: 8000, width: 300, height: 70, boxSizing: "border-box", padding: 10, display: "flex", alignItems: "center", background: "#0e141b", boxShadow: "0 0 20px rgba(0, 0, 0, 0.5)", cursor: onClick ? "pointer" : "default" },
+          style: { position: "fixed", right: 16, bottom: 16, zIndex: 8000, width: 300, height: 70, boxSizing: "border-box", padding: "10px 15px", display: "flex", alignItems: "center", background: "#0e141b", boxShadow: "0 0 20px rgba(0, 0, 0, 0.5)", cursor: onClick ? "pointer" : "default" },
         },
         logo ? createElement("div", { style: { width: 44, height: 44, flexShrink: 0, marginRight: 12 } }, logo) : null,
         createElement(
           "div",
           { style: { minWidth: 0 } },
           createElement("div", { style: { ...line, fontSize: 11, fontWeight: 500, lineHeight: "14px", color: "#fff" } }, title),
-          createElement("div", { style: { ...line, fontSize: 12, lineHeight: "18px", color: "#b8bcbf" } }, body),
+          createElement("div", { style: { ...line, fontSize: 12, lineHeight: "16px", color: "#b8bcbf" } }, body), // cut short, as on the device
         ),
       ),
     );

@@ -42,9 +42,15 @@ const popups: [string, string, Message][] = [
   [EXAMPLES.info.title, "info", EXAMPLES.info],
   [EXAMPLES.good.title, "good", EXAMPLES.good],
 ];
-const toasts: [string, string][] = [
-  [strings.failedToast, strings.errors["storage.full"]],
-  [strings.sendFailed, strings.errors["web.port_in_use"]],
+// Every cause a failure's notice can name, by the stage it comes out of.
+type Cause = keyof typeof strings.errors;
+const toasts: [string, Cause[]][] = [
+  [strings.failedToast, [
+    "capture.unreachable", "capture.closed", "capture.unavailable", "capture.rejected", "capture.watch", "capture.no_screenshot",
+    "convert.failed", "convert.no_tool", "convert.timeout", "convert.bad_file",
+    "storage.full", "storage.access", "storage.missing", "storage.unknown", "save.unknown",
+  ]],
+  [strings.sendFailed, ["web.port_in_use", "web.server", "web.service", "storage.full", "storage.access", "web.unknown"]],
 ];
 
 // The pairing window, as it is while it waits, once its code is over, and with no network.
@@ -97,8 +103,14 @@ export function MessageControls({ popupLayer }: { popupLayer: boolean }) {
       </Row>
       <Row title="Toasts">
         <button type="button" onClick={captured}>{strings.capturedToast}</button>
-        {toasts.map(([title, body]) => (
-          <button key={title} type="button" onClick={() => toaster.toast({ title, body })}>{title}</button>
+        {toasts.map(([title, causes]) => (
+          // Choosing a cause shows its notice; the list goes back to its name, so that the same one can be chosen again.
+          <select key={title} value="" aria-label={title} style={{ width: "100%" }} onChange={(event) => toaster.toast({ title, body: strings.errors[event.target.value as Cause] })}>
+            <option value="" disabled>{title}</option>
+            {causes.map((cause) => (
+              <option key={cause} value={cause}>{strings.errors[cause]}</option>
+            ))}
+          </select>
         ))}
       </Row>
       <Row title="Dialogs">
